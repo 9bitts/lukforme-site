@@ -5,8 +5,10 @@ const vm = require("node:vm");
 const ROOT = path.join(__dirname);
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, "data");
 const CATALOG_FILE = path.join(DATA_DIR, "catalog.json");
+const REMOVED_FILE = path.join(DATA_DIR, "catalog-removed.json");
 const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
 const SEED_FILE = path.join(ROOT, "js", "catalog-data.js");
+const NOVAS_FILE = path.join(ROOT, "js", "catalog-novas.js");
 
 let products = [];
 
@@ -46,6 +48,7 @@ function normalize(raw) {
     description: text(raw.description, 800),
     price: Math.round(Number(raw.price) * 100) / 100 || 0,
     note: text(raw.note, 80),
+    published: raw.published !== false,
     horizontal: numberOrNull(raw.horizontal != null && raw.horizontal !== "" ? raw.horizontal : fromSize.horizontal),
     bridge: numberOrNull(raw.bridge != null && raw.bridge !== "" ? raw.bridge : fromSize.bridge),
     temple: numberOrNull(raw.temple != null && raw.temple !== "" ? raw.temple : fromSize.temple),
@@ -59,10 +62,46 @@ function normalize(raw) {
   };
 }
 
-function readSeed() {
+function readCatalogFile(file, key) {
+  if (!fs.existsSync(file)) return [];
   const sandbox = { window: {} };
-  vm.runInNewContext(fs.readFileSync(SEED_FILE, "utf8"), sandbox, { filename: "catalog-data.js" });
-  return Array.isArray(sandbox.window.LUK_CATALOG) ? sandbox.window.LUK_CATALOG : [];
+  vm.runInNewContext(fs.readFileSync(file, "utf8"), sandbox, { filename: path.basename(file) });
+  const list = sandbox.window[key];
+  return Array.isArray(list) ? list : [];
+}
+
+function readSeed() {
+  const main = readCatalogFile(SEED_FILE, "LUK_CATALOG");
+  const novas = readCatalogFile(NOVAS_FILE, "LUK_NOVAS");
+  const codes = new Set(main.map((item) => String(item.code || "").toLowerCase()));
+  return main.concat(novas.filter((item) => item && item.code && !codes.has(String(item.code).toLowerCase())));
+}
+
+function readRemoved() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(REMOVED_FILE, "utf8"));
+    const ids = new Set((Array.isArray(raw.ids) ? raw.ids : []).map((item) => String(item)));
+    const codes = new Set((Array.isArray(raw.codes) ? raw.codes : []).map((item) => String(item).toLowerCase()));
+    return { ids, codes };
+  } catch {
+    return { ids: new Set(), codes: new Set() };
+  }
+}
+
+function writeRemoved(removed) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const body = {
+    ids: [...removed.ids],
+    codes: [...removed.codes]
+  };
+  const temporary = `${REMOVED_FILE}.tmp`;
+  fs.writeFileSync(temporary, `${JSON.stringify(body, null, 2)}\n`);
+  fs.renameSync(temporary, REMOVED_FILE);
+}
+
+function wasRemoved(item, removed) {
+  if (!item) return false;
+  return removed.ids.has(String(item.id || "")) || removed.codes.has(String(item.code || "").toLowerCase());
 }
 
 function load() {
@@ -73,9 +112,20 @@ function load() {
   } catch {
     raw = null;
   }
-  const source = Array.isArray(raw) && raw.length ? raw : readSeed();
+  const removed = readRemoved();
+  const seed = readSeed().filter((item) => !wasRemoved(item, removed));
+  let source = Array.isArray(raw) && raw.length ? raw : seed;
+  let added = false;
+  if (Array.isArray(raw) && raw.length) {
+    const codes = new Set(source.map((item) => String(item.code || "").toLowerCase()));
+    const extra = seed.filter((item) => item && item.code && !codes.has(String(item.code).toLowerCase()));
+    if (extra.length) {
+      source = source.concat(extra);
+      added = true;
+    }
+  }
   products = source.map(normalize).filter((item) => item.id && item.code);
-  if (!Array.isArray(raw) || !raw.length) saveFile();
+  if (!Array.isArray(raw) || !raw.length || added) saveFile();
   return products;
 }
 
@@ -127,8 +177,12 @@ function toPublic(product) {
   };
 }
 
+function isPublic(product) {
+  return product.published !== false && Number(product.price) >= 1;
+}
+
 function publicList() {
-  return products.map(toPublic);
+  return products.filter(isPublic).map(toPublic);
 }
 
 function script() {
@@ -169,17 +223,35 @@ function applyEdit(current, input) {
     bridge: input.bridge,
     temple: input.temple,
     image: input.image,
-    variants: input.variants
+    variants: input.variants,
+    code: input.code,
+    line: input.line,
+    group: input.group,
+    category: input.category,
+    name: input.name,
+    published: Boolean(input.published)
   });
   next.id = current.id;
-  next.category = current.category;
-  next.group = current.group;
-  next.line = current.line;
-  next.code = current.code;
-  next.name = current.name;
   next.note = current.note;
-  if (!Number.isFinite(Number(input.price)) || next.price < 1 || next.price > 100000) {
-    throw Object.assign(new Error("Informe um preço entre R$ 1 e R$ 100.000."), { status: 422 });
+  next.code = text(next.code, 40).toUpperCase();
+  if (!/^[A-Z0-9][A-Z0-9-]{1,20}$/.test(next.code)) {
+    throw Object.assign(new Error("O código precisa ter de 2 a 21 letras ou números."), { status: 422 });
+  }
+  if (products.some((item) => item.id !== current.id && item.code.toLowerCase() === next.code.toLowerCase())) {
+    throw Object.assign(new Error("Já existe uma armação com esse código."), { status: 422 });
+  }
+  if (!next.line || !next.group || !next.category) {
+    throw Object.assign(new Error("Preencha coleção, linha e tipo."), { status: 422 });
+  }
+  const price = Number(input.price);
+  if (next.published) {
+    if (!Number.isFinite(price) || next.price < 1 || next.price > 100000) {
+      throw Object.assign(new Error("Para aparecer na loja, informe um preço entre R$ 1 e R$ 100.000."), { status: 422 });
+    }
+  } else if (!Number.isFinite(price) || price === 0) {
+    next.price = 0;
+  } else if (next.price < 1 || next.price > 100000) {
+    throw Object.assign(new Error("Informe um preço entre R$ 1 e R$ 100.000, ou deixe em branco."), { status: 422 });
   }
   if (!imageExists(next.image)) {
     throw Object.assign(new Error("A foto principal não foi encontrada."), { status: 422 });
@@ -199,6 +271,19 @@ function applyEdit(current, input) {
   }
   if (!next.image) next.image = visible[0] ? visible[0].image : (next.variants[0].image || "");
   return next;
+}
+
+function remove(id) {
+  const index = products.findIndex((item) => item.id === id);
+  if (index < 0) throw Object.assign(new Error("Não encontrei essa armação."), { status: 404 });
+  const current = products[index];
+  products.splice(index, 1);
+  saveFile();
+  const removed = readRemoved();
+  if (current.id) removed.ids.add(String(current.id));
+  if (current.code) removed.codes.add(String(current.code).toLowerCase());
+  writeRemoved(removed);
+  return { id: current.id, code: current.code };
 }
 
 function update(id, input) {
@@ -331,6 +416,7 @@ module.exports = {
   publicList,
   script,
   update,
+  remove,
   saveUpload,
   uploadFile,
   feedXml,

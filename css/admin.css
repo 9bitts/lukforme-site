@@ -69,6 +69,23 @@
 .admin-editor { padding: 1rem 1rem 1.2rem; }
 .admin-editor h2 { margin: 0 0 0.2rem; font-family: var(--display); font-size: 1.5rem; }
 .admin-meta { margin: 0 0 1rem; color: var(--text-dim); font-size: 0.88rem; }
+.admin-note {
+  margin: 0 0 1rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: 12px;
+  background: #f6f3ee;
+  color: var(--text);
+  font-size: 0.9rem;
+}
+.admin-item span.admin-pending { color: var(--accent); font-weight: 600; }
+.admin-publish {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.9rem;
+  font-weight: 600;
+}
+.admin-publish input { width: auto; }
 .admin-grid {
   display: grid;
   grid-template-columns: 1.4fr 0.8fr 0.8fr 0.8fr;
@@ -144,6 +161,7 @@
   padding: 0;
   cursor: pointer;
 }
+.admin-delete { margin-left: auto; color: #7a3d36; }
 @media (max-width: 860px) {
   .admin-layout, .admin-grid, .admin-color { grid-template-columns: 1fr; }
   .admin-field.span-2 { grid-column: auto; }

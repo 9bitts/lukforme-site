@@ -110,7 +110,9 @@ function paint() {
     group = select.value;
     paint();
   });
-  tools.append(search, select);
+  const pendingCount = products.filter((item) => item.published === false).length;
+  const pending = el("p", "admin-meta", pendingCount ? `${pendingCount} sem dados, fora da loja` : "");
+  tools.append(search, select, pending);
 
   const layout = el("div", "admin-layout");
   const list = el("div", "admin-list");
@@ -129,7 +131,7 @@ function paint() {
     }
     const copy = el("div");
     copy.append(el("strong", "", product.title || product.name || product.line), el("span", "", `${product.code} · ${product.group}`));
-    button.append(copy, el("span", "", brl(product.price)));
+    button.append(copy, el("span", product.published === false ? "admin-pending" : "", product.published === false ? "Sem dados" : brl(product.price)));
     button.addEventListener("click", () => {
       draft = JSON.parse(JSON.stringify(product));
       status = "";
@@ -158,6 +160,9 @@ function field(label, node) {
 function editorForm() {
   const form = document.createElement("form");
   form.append(el("h2", "", draft.title || draft.name || draft.code), el("p", "admin-meta", `${draft.code} · ${draft.line} · ${draft.category} · ${draft.group}`));
+  if (draft.published === false) {
+    form.append(el("p", "admin-note", "Esta foto ainda não entra na loja nem no Google Shopping. Preencha código, coleção, linha, tipo e preço, e marque para publicar."));
+  }
 
   const photo = el("div", "admin-photo");
   if (draft.image) {
@@ -176,6 +181,27 @@ function editorForm() {
   }));
   photo.append(photoInput);
   form.append(field("Foto", photo));
+
+  const identity = el("div", "admin-grid");
+  identity.append(
+    textField("Código", "code", 21),
+    textField("Coleção", "group", 40),
+    textField("Linha", "line", 40),
+    textField("Tipo", "category", 40)
+  );
+  form.append(identity);
+
+  const publish = document.createElement("input");
+  publish.type = "checkbox";
+  publish.checked = draft.published !== false;
+  publish.addEventListener("change", () => {
+    draft.published = publish.checked;
+    const price = form.querySelector("input[placeholder='Preencha para publicar']");
+    if (price) price.required = publish.checked;
+  });
+  const publishRow = el("label", "admin-publish");
+  publishRow.append(publish, document.createTextNode("Aparece na loja"));
+  form.append(publishRow);
 
   const title = document.createElement("input");
   title.value = draft.title || "";
@@ -219,7 +245,23 @@ function editorForm() {
   const view = el("a", "btn btn-line", "Ver na loja");
   view.href = storeHref(draft);
   view.target = "_blank";
-  actions.append(save, view, el("p", "admin-status", status));
+  const removeButton = el("button", "linkish admin-delete", "Excluir");
+  removeButton.type = "button";
+  removeButton.addEventListener("click", async () => {
+    const label = draft.title && draft.title !== "Sem nome" ? `${draft.title} (${draft.code})` : draft.code;
+    if (!window.confirm(`Excluir ${label}? A armação sai do admin e da loja.`)) return;
+    removeButton.disabled = true;
+    try {
+      await api(`/api/admin/products/${encodeURIComponent(draft.id)}`, { method: "DELETE" });
+      products = products.filter((item) => item.id !== draft.id);
+      draft = null;
+      status = "";
+    } catch (error) {
+      status = error.message;
+    }
+    paint();
+  });
+  actions.append(save, view, removeButton, el("p", "admin-status", status));
   form.append(actions);
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -242,6 +284,14 @@ function editorForm() {
   return form;
 }
 
+function textField(label, key, max) {
+  const input = document.createElement("input");
+  input.maxLength = max;
+  input.value = draft[key] || "";
+  input.addEventListener("input", () => { draft[key] = input.value; });
+  return field(label, input);
+}
+
 function measure(label, key) {
   const input = document.createElement("input");
   input.type = "number";
@@ -258,8 +308,9 @@ function priceField() {
   input.type = "number";
   input.min = "1";
   input.step = "0.01";
-  input.required = true;
-  input.value = draft.price;
+  input.required = draft.published !== false;
+  input.value = draft.price ? draft.price : "";
+  input.placeholder = "Preencha para publicar";
   input.addEventListener("input", () => { draft.price = Number(input.value); });
   const wrap = field("Preço", input);
   wrap.classList.add("span-2");

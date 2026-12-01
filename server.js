@@ -84,6 +84,10 @@ const server = http.createServer((req, res) => {
     handleAdminSave(req, res, decodeURIComponent(adminProduct[1])).catch((error) => fail(res, error));
     return;
   }
+  if (adminProduct && req.method === "DELETE") {
+    handleAdminDelete(req, res, decodeURIComponent(adminProduct[1]));
+    return;
+  }
   if (pathname === "/api/admin/upload" && req.method === "POST") {
     handleAdminUpload(req, res).catch((error) => fail(res, error));
     return;
@@ -555,6 +559,17 @@ async function handleAdminSave(req, res, id) {
   const product = store.update(id, body);
   catalog = store.publicList();
   sendJson(res, 200, { product });
+}
+
+function handleAdminDelete(req, res, id) {
+  if (!sameSite(req)) {
+    sendJson(res, 403, { error: "Origem recusada." });
+    return;
+  }
+  if (!requireAdmin(req, res)) return;
+  const result = store.remove(id);
+  catalog = store.publicList();
+  sendJson(res, 200, result);
 }
 
 async function handleAdminUpload(req, res) {
