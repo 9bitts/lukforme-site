@@ -53,6 +53,10 @@ function normalize(raw) {
     bridge: numberOrNull(raw.bridge != null && raw.bridge !== "" ? raw.bridge : fromSize.bridge),
     temple: numberOrNull(raw.temple != null && raw.temple !== "" ? raw.temple : fromSize.temple),
     image: text(raw.image, 240),
+    photos: (Array.isArray(raw.photos) ? raw.photos : [])
+      .map((item) => text(item, 240))
+      .filter(Boolean)
+      .slice(0, 12),
     variants: variants.map((variant) => ({
       name: text(variant.name, 40),
       image: text(variant.image, 240),
@@ -169,6 +173,7 @@ function toPublic(product) {
     temple: product.temple,
     colors: variants.length,
     image: product.image || (variants[0] ? variants[0].image : ""),
+    photos: Array.isArray(product.photos) && product.photos.length > 1 ? product.photos : undefined,
     variants: variants.map((variant) => ({
       name: variant.name,
       image: variant.image,
@@ -223,6 +228,7 @@ function applyEdit(current, input) {
     bridge: input.bridge,
     temple: input.temple,
     image: input.image,
+    photos: input.photos != null ? input.photos : current.photos,
     variants: input.variants,
     code: input.code,
     line: input.line,

@@ -409,7 +409,9 @@ function paintCatalog() {
       button.append(el("div", "admin-ph"));
     }
     const copy = el("div");
-    copy.append(el("strong", "", product.title || product.name || product.line), el("span", "", `${product.code} · ${product.group}`));
+    const photoCount = Array.isArray(product.photos) ? product.photos.length : 0;
+    const photoNote = photoCount > 1 ? ` · ${photoCount} fotos` : "";
+    copy.append(el("strong", "", product.title || product.name || product.line), el("span", "", `${product.code} · ${product.group}${photoNote}`));
     button.append(copy, el("span", product.published === false ? "admin-pending" : "", product.published === false ? "Sem dados" : brl(product.price)));
     button.addEventListener("click", () => {
       draft = JSON.parse(JSON.stringify(product));
@@ -460,6 +462,27 @@ function editorForm() {
   }));
   photo.append(photoInput);
   form.append(field("Foto", photo));
+  const angles = Array.isArray(draft.photos) ? draft.photos.filter(Boolean) : [];
+  if (angles.length > 1) {
+    const row = el("div", "admin-angles");
+    angles.forEach((src) => {
+      const button = el("button", src === draft.image ? "is-cover" : "");
+      button.type = "button";
+      button.title = src === draft.image ? "Foto principal" : "Usar como foto principal";
+      const img = document.createElement("img");
+      img.src = src;
+      img.alt = "";
+      button.append(img);
+      button.addEventListener("click", () => {
+        draft.image = src;
+        if (draft.variants && draft.variants.length === 1) draft.variants[0].image = src;
+        status = "Foto principal trocada. Salve para guardar.";
+        paint();
+      });
+      row.append(button);
+    });
+    form.append(field("Fotos deste óculos", row));
+  }
 
   const identity = el("div", "admin-grid");
   identity.append(

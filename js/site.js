@@ -153,11 +153,33 @@ function openProduct(product) {
   const note = dialog.querySelector("[data-note]");
   const link = dialog.querySelector("[data-wa]");
   figure.replaceChildren();
+  const angles = Array.isArray(product.photos) ? product.photos.filter(Boolean) : [];
   if (product.image || variantsOf(product).length) {
     const img = el("img");
     img.dataset.photo = product.id;
     figure.append(img);
     paintImage(img, product);
+    if (angles.length > 1) {
+      const row = el("div", "angle-row");
+      angles.forEach((src) => {
+        const button = el("button", "angle");
+        button.type = "button";
+        const thumb = document.createElement("img");
+        thumb.src = src;
+        thumb.alt = "";
+        button.append(thumb);
+        button.addEventListener("click", (event) => {
+          event.stopPropagation();
+          img.src = src;
+          row.querySelectorAll(".angle").forEach((item) => item.classList.toggle("is-on", item === button));
+        });
+        row.append(button);
+      });
+      const shown = angles.findIndex((src) => img.src.endsWith(src));
+      const buttons = row.querySelectorAll(".angle");
+      (buttons[shown] || buttons[0]).classList.add("is-on");
+      figure.append(row);
+    }
   } else {
     const ph = el("div", "ph ph-lg");
     ph.append(glassesMark(), el("span", "", "Foto em breve"));
