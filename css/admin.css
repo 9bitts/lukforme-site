@@ -414,7 +414,7 @@
 .admin-cards-five .admin-card { cursor: default; }
 .admin-cards-five .admin-card-value { font-size: 1.28rem; }
 .admin-table-plain th, .admin-table-plain td { text-align: left; white-space: nowrap; }
-.admin-table-plain td:nth-child(3) { white-space: normal; }
+.admin-table-plain td.lines { white-space: pre-line; }
 .admin-table-plain td.num, .admin-table-plain th.num { text-align: right; white-space: nowrap; }
 .admin-table .admin-due td { background: #f8f1ea; }
 .admin-finance-form { margin-top: 1.2rem; padding-top: 0.4rem; border-top: 1px solid var(--border); }

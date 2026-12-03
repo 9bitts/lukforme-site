@@ -325,20 +325,42 @@ function sheet(name, rows) {
   return `  <Worksheet ss:Name="${xml(name)}"><Table>${body}</Table></Worksheet>`;
 }
 
+function isLaboratory(item) {
+  const kind = String(item.item || "").toLowerCase();
+  const reference = String(item.reference || "").toLowerCase();
+  if (/solimax|espace|essilor|zeiss|hoya/.test(reference)) return true;
+  return /^lente\b|adapta/.test(kind);
+}
+
+function saleParts(sale) {
+  const frames = [];
+  const labs = [];
+  for (const item of sale.items || []) {
+    if (isLaboratory(item)) {
+      const label = [item.reference || item.item, item.color].filter(Boolean).join(" ");
+      if (label) labs.push(label);
+      continue;
+    }
+    if (!item.reference) continue;
+    frames.push([item.reference, item.color].filter(Boolean).join(" "));
+  }
+  return { reference: frames.join("\n"), laboratory: labs.join("\n") };
+}
+
 function workbook(month) {
   const chosen = months().includes(month) ? month : "tudo";
   const rows = filtered(chosen);
   const summary = summarize(rows);
   const label = chosen === "tudo" ? "Tudo" : chosen;
   const sales = [[
-    "Data", "Onde", "Nome", "Pagamento", "Situação", "Venda", "Taxa", "Recebido", "Itens", "Obs"
+    "Data", "Nome", "Referência", "Laboratório", "Onde", "Pagamento", "Situação", "Venda", "Taxa", "Recebido", "Obs"
   ]];
   for (const sale of rows.sales) {
-    const items = sale.items.map((item) => [item.item, item.reference, item.color].filter(Boolean).join(" ")).join("; ");
+    const parts = saleParts(sale);
     sales.push([
-      showDate(sale.date), sale.place, sale.customer, sale.payment,
+      showDate(sale.date), sale.customer, parts.reference, parts.laboratory, sale.place, sale.payment,
       sale.status === "a-pagar" ? "A receber" : "Recebido",
-      sale.gross, sale.fee, sale.received == null ? "" : sale.received, items, sale.note
+      sale.gross, sale.fee, sale.received == null ? "" : sale.received, sale.note
     ]);
   }
   const saleItems = [["Data", "Nome", "Item", "Referência", "Cor", "Preço", "Desconto", "Obs"]];

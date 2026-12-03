@@ -850,12 +850,49 @@ function paintFinance() {
   if (pageScroll) window.scrollTo(0, pageScroll);
 }
 
+function isLaboratory(item) {
+  const kind = String(item.item || "").toLowerCase();
+  const reference = String(item.reference || "").toLowerCase();
+  if (/solimax|espace|essilor|zeiss|hoya/.test(reference)) return true;
+  return /^lente\b|adapta/.test(kind);
+}
+
+function saleParts(sale) {
+  const frames = [];
+  const labs = [];
+  for (const item of sale.items || []) {
+    if (isLaboratory(item)) {
+      const label = [item.reference || item.item, item.color].filter(Boolean).join(" ");
+      if (label) labs.push(label);
+      continue;
+    }
+    if (!item.reference) continue;
+    frames.push([item.reference, item.color].filter(Boolean).join(" "));
+  }
+  return { reference: frames.join("\n"), laboratory: labs.join("\n") };
+}
+
+function cellLines(value) {
+  const cell = document.createElement("td");
+  cell.className = "lines";
+  cell.textContent = value || "—";
+  return cell;
+}
+
 function salesTable(records) {
-  return financeTable(["Data", "Onde", "Nome", "Pagamento", "Venda", "Recebido", ""], records, (sale) => {
+  return financeTable(["Data", "Nome", "Referência", "Laboratório", "Pagamento", "Venda", "Recebido", ""], records, (sale) => {
     const tr = document.createElement("tr");
     if (sale.status === "a-pagar") tr.className = "admin-due";
-    const items = sale.items.map((item) => [item.item, item.reference, item.color].filter(Boolean).join(" ")).filter(Boolean).join(" · ");
-    tr.append(cellText(showDay(sale.date)), cellText(sale.place), cellText(items ? `${sale.customer} · ${items}` : sale.customer), cellText(sale.payment), cellMoney(sale.gross), cellMoney(sale.status === "a-pagar" ? null : sale.received));
+    const parts = saleParts(sale);
+    tr.append(
+      cellText(showDay(sale.date)),
+      cellText(sale.customer),
+      cellLines(parts.reference),
+      cellLines(parts.laboratory),
+      cellText(sale.payment),
+      cellMoney(sale.gross),
+      cellMoney(sale.status === "a-pagar" ? null : sale.received)
+    );
     tr.append(removeCell(() => removeEntry(`/api/admin/finance/sales/${encodeURIComponent(sale.id)}`)));
     return tr;
   });
@@ -931,14 +968,16 @@ function saleForm() {
   const form = el("form", "admin-finance-form");
   form.append(el("h2", "", draftSale ? "Editar venda" : "Nova venda"));
   const grid = el("div", "admin-grid");
-  const data = draftSale || { date: "", place: "", customer: "", payment: "", gross: "", fee: "", note: "", status: "recebido" };
+  const data = draftSale || { date: "", place: "", customer: "", reference: "", laboratory: "", payment: "", gross: "", fee: "", note: "", status: "recebido" };
   const state = { ...data };
   grid.append(
     financeField("Data", inputOf(state.date, (value) => { state.date = value; }, "date")),
-    financeField("Onde", inputOf(state.place, (value) => { state.place = value; })),
     financeField("Nome", inputOf(state.customer, (value) => { state.customer = value; })),
-    financeField("Pagamento", inputOf(state.payment, (value) => { state.payment = value; }))
+    financeField("Referência", inputOf(state.reference, (value) => { state.reference = value; })),
+    financeField("Laboratório", inputOf(state.laboratory, (value) => { state.laboratory = value; }))
   );
+  const place = el("div", "admin-grid");
+  place.append(financeField("Onde entrou", inputOf(state.place, (value) => { state.place = value; })), financeField("Pagamento", inputOf(state.payment, (value) => { state.payment = value; })));
   const money = el("div", "admin-grid");
   money.append(
     financeField("Venda", inputOf(state.gross, (value) => { state.gross = value; }, "number")),
@@ -953,7 +992,7 @@ function saleForm() {
   openRow.append(open, document.createTextNode("Ainda não recebido"));
   const save = el("button", "btn btn-dark", draftSale ? "Guardar" : "Lançar venda");
   save.type = "submit";
-  form.append(grid, money, openRow, save);
+  form.append(grid, place, money, openRow, save);
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     save.disabled = true;
@@ -970,7 +1009,10 @@ function saleForm() {
           fee: Number(state.fee || 0),
           note: state.note,
           status: state.status,
-          items: draftSale && draftSale.items ? draftSale.items : []
+          items: [
+            state.reference ? { item: "Armação", reference: state.reference, color: "", price: 0, discount: 0, note: "" } : null,
+            state.laboratory ? { item: "Lente", reference: state.laboratory, color: "", price: 0, discount: 0, note: "" } : null
+          ].filter(Boolean)
         })
       });
       financeStatus = "Venda lançada.";
