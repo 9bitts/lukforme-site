@@ -1,0 +1,417 @@
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const ROOT = path.join(__dirname);
+const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, "data");
+const FILE = path.join(DATA_DIR, "finance.json");
+const SEED = path.join(ROOT, "js", "finance-seed.js");
+
+let book = emptyBook();
+
+function emptyBook() {
+  return { sales: [], purchases: [], statement: [], stock: [], tasks: [] };
+}
+
+function text(value, max) {
+  return String(value || "").replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+function money(value) {
+  if (value == null || value === "") return null;
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < 0 || number > 1000000) return null;
+  return Math.round(number * 100) / 100;
+}
+
+function day(value) {
+  const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return match ? `${match[1]}-${match[2]}-${match[3]}` : "";
+}
+
+function freshId(prefix) {
+  return `${prefix}-${crypto.randomBytes(4).toString("hex")}`;
+}
+
+function fail(message, status = 422) {
+  throw Object.assign(new Error(message), { status });
+}
+
+function normalizeSale(raw) {
+  const items = (Array.isArray(raw.items) ? raw.items : []).slice(0, 30).map((item) => ({
+    item: text(item.item, 80),
+    reference: text(item.reference, 40).toUpperCase(),
+    color: text(item.color, 40),
+    price: money(item.price) || 0,
+    discount: money(item.discount) || 0,
+    note: text(item.note, 180)
+  })).filter((item) => item.item || item.reference);
+  const gross = money(raw.gross) || 0;
+  const fee = money(raw.fee) || 0;
+  const status = raw.status === "a-pagar" ? "a-pagar" : "recebido";
+  let received = status === "a-pagar" ? null : money(raw.received);
+  if (status !== "a-pagar" && received == null) received = Math.round((gross - fee) * 100) / 100;
+  return {
+    id: text(raw.id, 40),
+    date: day(raw.date),
+    place: text(raw.place, 40),
+    customer: text(raw.customer, 80),
+    payment: text(raw.payment, 60),
+    gross,
+    fee,
+    received,
+    status,
+    note: text(raw.note, 180),
+    whatsapp: text(raw.whatsapp, 20),
+    cpf: text(raw.cpf, 20),
+    email: text(raw.email, 80),
+    birth: day(raw.birth),
+    address: text(raw.address, 120),
+    doctor: text(raw.doctor, 80),
+    items
+  };
+}
+
+function normalizePurchase(raw) {
+  const installments = Number(raw.installments);
+  return {
+    id: text(raw.id, 40),
+    date: day(raw.date),
+    supplier: text(raw.supplier, 80),
+    description: text(raw.description, 180),
+    quantity: money(raw.quantity),
+    unit: money(raw.unit),
+    total: money(raw.total) || 0,
+    payment: text(raw.payment, 60),
+    installments: Number.isFinite(installments) && installments > 1 ? Math.round(installments) : null,
+    installmentValue: money(raw.installmentValue),
+    note: text(raw.note, 180),
+    category: text(raw.category, 40) || "Compra",
+    source: raw.source === "item" ? "item" : "pagamento",
+    checked: raw.checked === true,
+    salePrice: money(raw.salePrice),
+    schedule: (Array.isArray(raw.schedule) ? raw.schedule : []).slice(0, 24).map((part) => ({
+      date: day(part.date),
+      amount: money(part.amount) || 0
+    })).filter((part) => part.date)
+  };
+}
+
+function normalizeStatement(raw) {
+  const direction = text(raw.direction, 20).toLowerCase().startsWith("entrada") ? "Entrada" : "Saída";
+  return {
+    id: text(raw.id, 40),
+    date: day(raw.date),
+    place: text(raw.place, 160),
+    description: text(raw.description, 80),
+    amount: money(raw.amount) || 0,
+    direction,
+    note: text(raw.note, 180),
+    side: raw.side === "resumo" ? "resumo" : "movimento"
+  };
+}
+
+function normalizeStock(raw) {
+  return {
+    id: text(raw.id, 40),
+    item: text(raw.item, 80),
+    quantity: money(raw.quantity) || 0,
+    audience: text(raw.audience, 40),
+    material: text(raw.material, 40),
+    kind: text(raw.kind, 40),
+    note: text(raw.note, 80),
+    snapshot: text(raw.snapshot, 40)
+  };
+}
+
+function normalizeTask(raw) {
+  return {
+    id: text(raw.id, 40),
+    title: text(raw.title, 120),
+    note: text(raw.note, 180),
+    done: raw.done === true
+  };
+}
+
+function normalizeBook(raw) {
+  const source = raw && typeof raw === "object" ? raw : {};
+  return {
+    sales: (Array.isArray(source.sales) ? source.sales : []).map(normalizeSale).filter((item) => item.id),
+    purchases: (Array.isArray(source.purchases) ? source.purchases : []).map(normalizePurchase).filter((item) => item.id && item.description),
+    statement: (Array.isArray(source.statement) ? source.statement : []).map(normalizeStatement).filter((item) => item.id),
+    stock: (Array.isArray(source.stock) ? source.stock : []).map(normalizeStock).filter((item) => item.id && item.item),
+    tasks: (Array.isArray(source.tasks) ? source.tasks : []).map(normalizeTask).filter((item) => item.id && item.title)
+  };
+}
+
+function readSeed() {
+  try {
+    const sandbox = { window: {} };
+    vm.runInNewContext(fs.readFileSync(SEED, "utf8"), sandbox, { filename: "finance-seed.js" });
+    return normalizeBook(sandbox.window.LUK_FINANCE);
+  } catch {
+    return emptyBook();
+  }
+}
+
+function save() {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const temporary = `${FILE}.tmp`;
+  fs.writeFileSync(temporary, `${JSON.stringify(book, null, 2)}\n`);
+  fs.renameSync(temporary, FILE);
+}
+
+function mergeMissing(seed) {
+  let changed = false;
+  for (const key of Object.keys(emptyBook())) {
+    const have = new Set(book[key].map((item) => item.id));
+    for (const item of seed[key]) {
+      if (have.has(item.id)) continue;
+      book[key].push(item);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function load() {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const seed = readSeed();
+  let raw = null;
+  try {
+    raw = JSON.parse(fs.readFileSync(FILE, "utf8"));
+  } catch {
+    raw = null;
+  }
+  book = raw ? normalizeBook(raw) : emptyBook();
+  const changed = mergeMissing(seed);
+  if (!raw || changed) save();
+  return snapshot();
+}
+
+function round(value) {
+  return Math.round(value * 100) / 100;
+}
+
+function inMonth(date, month) {
+  if (!month || month === "tudo") return true;
+  return String(date || "").slice(0, 7) === month;
+}
+
+function months() {
+  const found = new Set();
+  for (const sale of book.sales) if (sale.date) found.add(sale.date.slice(0, 7));
+  for (const purchase of book.purchases) if (purchase.date) found.add(purchase.date.slice(0, 7));
+  for (const line of book.statement) if (line.date) found.add(line.date.slice(0, 7));
+  return ["tudo", ...[...found].sort()];
+}
+
+function filtered(month) {
+  return {
+    sales: book.sales.filter((item) => inMonth(item.date, month)),
+    purchases: book.purchases.filter((item) => item.source === "item" ? month === "tudo" || !month : inMonth(item.date, month)),
+    statement: book.statement.filter((item) => inMonth(item.date, month)),
+    stock: book.stock,
+    tasks: book.tasks
+  };
+}
+
+function summarize(rows) {
+  const sold = round(rows.sales.reduce((sum, item) => sum + item.gross, 0));
+  const received = round(rows.sales.reduce((sum, item) => sum + (item.received || 0), 0));
+  const open = round(rows.sales.filter((item) => item.status === "a-pagar").reduce((sum, item) => sum + item.gross, 0));
+  const fees = round(rows.sales.reduce((sum, item) => sum + item.fee, 0));
+  const spent = round(rows.purchases.filter((item) => item.source !== "item").reduce((sum, item) => sum + item.total, 0));
+  const items = round(rows.purchases.filter((item) => item.source === "item").reduce((sum, item) => sum + item.total, 0));
+  return { sold, received, open, fees, spent, items, result: round(received - spent) };
+}
+
+function snapshot() {
+  return {
+    months: months(),
+    sales: book.sales.map((item) => structuredClone(item)),
+    purchases: book.purchases.map((item) => structuredClone(item)),
+    statement: book.statement.map((item) => structuredClone(item)),
+    stock: book.stock.map((item) => structuredClone(item)),
+    tasks: book.tasks.map((item) => structuredClone(item))
+  };
+}
+
+function checkSale(sale) {
+  if (!sale.date) fail("Informe a data da venda.");
+  if (!sale.customer) fail("Informe o nome de quem comprou.");
+  if (sale.gross < 0.01 && sale.status !== "a-pagar") fail("Informe o valor da venda.");
+}
+
+function checkPurchase(purchase) {
+  if (!purchase.description) fail("Informe o que foi comprado.");
+  if (purchase.source !== "item" && !purchase.date) fail("Informe a data da compra.");
+  if (purchase.total < 0.01) fail("Informe o total da compra.");
+}
+
+function saveSale(input) {
+  const sale = normalizeSale({ ...input, id: input.id || freshId("venda") });
+  checkSale(sale);
+  const index = book.sales.findIndex((item) => item.id === sale.id);
+  if (index >= 0) book.sales[index] = sale;
+  else book.sales.push(sale);
+  save();
+  return sale;
+}
+
+function removeSale(id) {
+  const before = book.sales.length;
+  book.sales = book.sales.filter((item) => item.id !== id);
+  if (book.sales.length === before) fail("Não encontrei essa venda.", 404);
+  save();
+  return { id };
+}
+
+function savePurchase(input) {
+  const existing = book.purchases.find((item) => item.id === input.id);
+  const purchase = normalizePurchase({
+    ...input,
+    id: input.id || freshId("compra"),
+    source: existing && existing.source === "item" ? "item" : "pagamento"
+  });
+  checkPurchase(purchase);
+  const index = book.purchases.findIndex((item) => item.id === purchase.id);
+  if (index >= 0) book.purchases[index] = purchase;
+  else book.purchases.push(purchase);
+  save();
+  return purchase;
+}
+
+function removePurchase(id) {
+  const current = book.purchases.find((item) => item.id === id);
+  if (!current) fail("Não encontrei essa compra.", 404);
+  book.purchases = book.purchases.filter((item) => item.id !== id);
+  save();
+  return { id };
+}
+
+function setTask(id, done) {
+  const task = book.tasks.find((item) => item.id === id);
+  if (!task) fail("Não encontrei essa pendência.", 404);
+  task.done = Boolean(done);
+  save();
+  return task;
+}
+
+function xml(value) {
+  return String(value ?? "").replace(/[&<>'"]/g, (char) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    "'": "&apos;",
+    "\"": "&quot;"
+  }[char]));
+}
+
+function showDate(value) {
+  const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : "";
+}
+
+function cell(value) {
+  if (value == null || value === "") return "<Cell/>";
+  if (typeof value === "number") return `<Cell><Data ss:Type="Number">${value}</Data></Cell>`;
+  return `<Cell><Data ss:Type="String">${xml(value)}</Data></Cell>`;
+}
+
+function sheet(name, rows) {
+  const body = rows.map((line) => `<Row>${line.map(cell).join("")}</Row>`).join("");
+  return `  <Worksheet ss:Name="${xml(name)}"><Table>${body}</Table></Worksheet>`;
+}
+
+function workbook(month) {
+  const chosen = months().includes(month) ? month : "tudo";
+  const rows = filtered(chosen);
+  const summary = summarize(rows);
+  const label = chosen === "tudo" ? "Tudo" : chosen;
+  const sales = [[
+    "Data", "Onde", "Nome", "Pagamento", "Situação", "Venda", "Taxa", "Recebido", "Itens", "Obs"
+  ]];
+  for (const sale of rows.sales) {
+    const items = sale.items.map((item) => [item.item, item.reference, item.color].filter(Boolean).join(" ")).join("; ");
+    sales.push([
+      showDate(sale.date), sale.place, sale.customer, sale.payment,
+      sale.status === "a-pagar" ? "A receber" : "Recebido",
+      sale.gross, sale.fee, sale.received == null ? "" : sale.received, items, sale.note
+    ]);
+  }
+  const saleItems = [["Data", "Nome", "Item", "Referência", "Cor", "Preço", "Desconto", "Obs"]];
+  for (const sale of rows.sales) {
+    for (const item of sale.items) {
+      saleItems.push([showDate(sale.date), sale.customer, item.item, item.reference, item.color, item.price, item.discount, item.note]);
+    }
+  }
+  const purchases = [[
+    "Data", "Origem", "Categoria", "Fornecedor", "Descrição", "Qtd", "Preço un", "Total", "Pagamento", "Parcelas", "Obs"
+  ]];
+  for (const purchase of rows.purchases) {
+    purchases.push([
+      showDate(purchase.date),
+      purchase.source === "item" ? "Item" : "Pagamento",
+      purchase.category,
+      purchase.supplier,
+      purchase.description,
+      purchase.quantity == null ? "" : purchase.quantity,
+      purchase.unit == null ? "" : purchase.unit,
+      purchase.total,
+      purchase.payment,
+      purchase.installments || "",
+      purchase.note
+    ]);
+  }
+  const statement = [["Lado", "Data", "Direção", "Onde", "O que", "Valor", "Obs"]];
+  for (const line of rows.statement) {
+    statement.push([
+      line.side === "resumo" ? "Resumo" : "Movimento",
+      showDate(line.date), line.direction, line.place, line.description, line.amount, line.note
+    ]);
+  }
+  const stock = [["Referência", "Item", "Quantidade", "Público", "Material", "Tipo", "Obs"]];
+  for (const line of rows.stock) {
+    stock.push([line.snapshot, line.item, line.quantity, line.audience, line.material, line.kind, line.note]);
+  }
+  const tasks = [["Situação", "Pendência", "Obs"]];
+  for (const task of rows.tasks) tasks.push([task.done ? "Feito" : "Aberto", task.title, task.note]);
+  const resume = [
+    ["Período", label],
+    ["Vendido", summary.sold],
+    ["Recebido", summary.received],
+    ["A receber", summary.open],
+    ["Taxas", summary.fees],
+    ["Pago a fornecedores", summary.spent],
+    ["Resultado", summary.result],
+    ["Itens de compra sem data", summary.items]
+  ];
+  return `<?xml version="1.0"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+${[
+    sheet("Resumo", resume),
+    sheet("Vendas", sales),
+    sheet("Itens da venda", saleItems),
+    sheet("Compras", purchases),
+    sheet("Extrato", statement),
+    sheet("Estoque", stock),
+    sheet("Pendencias", tasks)
+  ].join("\n")}
+</Workbook>`;
+}
+
+load();
+
+module.exports = {
+  snapshot,
+  saveSale,
+  removeSale,
+  savePurchase,
+  removePurchase,
+  setTask,
+  workbook,
+  months
+};

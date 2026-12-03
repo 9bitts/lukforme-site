@@ -6,6 +6,7 @@ const path = require("node:path");
 const ROOT = __dirname;
 loadEnv(path.join(ROOT, ".env"));
 const store = require("./catalog-store");
+const finance = require("./finance-store");
 const HANDLE = "oticalukforme";
 const CAMPAIGN_END = Date.parse("2026-12-01T00:00:00-03:00");
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, "data");
@@ -90,6 +91,38 @@ const server = http.createServer((req, res) => {
   }
   if (pathname === "/api/admin/upload" && req.method === "POST") {
     handleAdminUpload(req, res).catch((error) => fail(res, error));
+    return;
+  }
+  if (pathname === "/api/admin/finance" && req.method === "GET") {
+    if (!requireAdmin(req, res)) return;
+    sendJson(res, 200, finance.snapshot());
+    return;
+  }
+  if (pathname === "/api/admin/finance/export" && req.method === "GET") {
+    exportFinance(req, res, url);
+    return;
+  }
+  if (pathname === "/api/admin/finance/sales" && req.method === "POST") {
+    saveFinance(req, res, finance.saveSale).catch((error) => fail(res, error));
+    return;
+  }
+  if (pathname === "/api/admin/finance/purchases" && req.method === "POST") {
+    saveFinance(req, res, finance.savePurchase).catch((error) => fail(res, error));
+    return;
+  }
+  const financeSale = pathname.match(/^\/api\/admin\/finance\/sales\/([^/]+)$/);
+  if (financeSale && req.method === "DELETE") {
+    removeFinance(req, res, () => finance.removeSale(decodeURIComponent(financeSale[1])));
+    return;
+  }
+  const financePurchase = pathname.match(/^\/api\/admin\/finance\/purchases\/([^/]+)$/);
+  if (financePurchase && req.method === "DELETE") {
+    removeFinance(req, res, () => finance.removePurchase(decodeURIComponent(financePurchase[1])));
+    return;
+  }
+  const financeTask = pathname.match(/^\/api\/admin\/finance\/tasks\/([^/]+)$/);
+  if (financeTask && req.method === "POST") {
+    saveFinance(req, res, (body) => finance.setTask(decodeURIComponent(financeTask[1]), body.done)).catch((error) => fail(res, error));
     return;
   }
   if (pathname.startsWith("/api/")) {
@@ -570,6 +603,45 @@ function handleAdminDelete(req, res, id) {
   const result = store.remove(id);
   catalog = store.publicList();
   sendJson(res, 200, result);
+}
+
+async function saveFinance(req, res, write) {
+  if (!sameSite(req)) {
+    sendJson(res, 403, { error: "Origem recusada." });
+    return;
+  }
+  if (!requireAdmin(req, res)) return;
+  const body = await readJson(req, 256 * 1024);
+  sendJson(res, 200, { entry: write(body), finance: finance.snapshot() });
+}
+
+function removeFinance(req, res, remove) {
+  if (!sameSite(req)) {
+    sendJson(res, 403, { error: "Origem recusada." });
+    return;
+  }
+  if (!requireAdmin(req, res)) return;
+  try {
+    remove();
+    sendJson(res, 200, { finance: finance.snapshot() });
+  } catch (error) {
+    fail(res, error);
+  }
+}
+
+function exportFinance(req, res, url) {
+  if (!requireAdmin(req, res)) return;
+  const month = url.searchParams.get("month") || "tudo";
+  const body = Buffer.from(`\uFEFF${finance.workbook(month)}`, "utf8");
+  const name = month === "tudo" ? "lukforme-financeiro.xls" : `lukforme-financeiro-${month}.xls`;
+  res.writeHead(200, {
+    ...SECURITY,
+    "Content-Type": "application/vnd.ms-excel; charset=utf-8",
+    "Content-Disposition": `attachment; filename="${name}"`,
+    "Cache-Control": "no-store",
+    "Content-Length": body.length
+  });
+  res.end(body);
 }
 
 async function handleAdminUpload(req, res) {

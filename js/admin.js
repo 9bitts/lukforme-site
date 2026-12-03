@@ -6,6 +6,11 @@ let group = "todos";
 let status = "";
 let view = "painel";
 let lens = "";
+let finance = null;
+let financeMonth = "tudo";
+let financeBook = "vendas";
+let financeDraft = null;
+let financeStatus = "";
 
 const LENSES = {
   loja: { label: "Na loja", test: (product) => inStore(product) },
@@ -155,7 +160,7 @@ function filtered() {
     if (group !== "todos" && collectionName(item) !== group) return false;
     if (!matchesLens(item)) return false;
     if (!q) return true;
-    return `${item.title} ${item.name} ${item.code} ${item.line} ${item.category}`.toLowerCase().includes(q);
+    return `${item.title} ${item.name} ${item.code} ${item.line} ${item.category} ${item.material} ${item.shape} ${item.supplier}`.toLowerCase().includes(q);
   });
 }
 
@@ -192,6 +197,7 @@ function openLens(nextLens, nextGroup) {
 
 function paint() {
   if (view === "painel") paintHome();
+  else if (view === "financeiro") paintFinance();
   else paintCatalog();
 }
 
@@ -217,7 +223,8 @@ function frame(title, subtitle) {
     }),
     viewButton("Catálogo", view === "catalogo", () => {
       showCatalog({ lens: "", group: "todos", query: "" });
-    })
+    }),
+    viewButton("Financeiro", view === "financeiro", () => openFinance())
   );
   const logout = el("button", "btn btn-line", "Sair");
   logout.type = "button";
@@ -358,6 +365,9 @@ function countButton(value, onClick) {
 }
 
 function paintCatalog() {
+  const previousList = root.querySelector(".admin-list");
+  const listScroll = previousList ? previousList.scrollTop : 0;
+  const pageScroll = window.scrollY;
   const shell = frame("Catálogo", "Um salvamento atualiza a loja e o Google Shopping.");
 
   const tools = el("div", "admin-tools");
@@ -430,6 +440,8 @@ function paintCatalog() {
   layout.append(list, editor);
   shell.append(tools, layout);
   root.replaceChildren(shell);
+  if (listScroll) list.scrollTop = listScroll;
+  if (pageScroll) window.scrollTo(0, pageScroll);
 }
 
 function field(label, node) {
@@ -528,6 +540,12 @@ function editorForm() {
     priceField()
   );
   form.append(measures, el("p", "admin-meta", "Medidas em milímetros. Ponte, haste e horizontal aparecem na ficha da loja."));
+  form.append(el("h2", "", "Ficha interna"), el("p", "admin-meta", "Custo e características ficam no admin. A loja não mostra."));
+  const internal = el("div", "admin-grid");
+  internal.append(costField(), textField("Material", "material", 40), textField("Formato", "shape", 40), textField("Público", "audience", 40));
+  const internalMore = el("div", "admin-grid");
+  internalMore.append(textField("Fornecedor", "supplier", 40), textField("Tamanho", "fit", 8), textField("Detalhe", "detail", 80), textField("Pedir", "reorder", 20));
+  form.append(internal, internalMore);
 
   form.append(el("h2", "", "Cores"));
   const colors = el("div", "admin-colors");
@@ -630,6 +648,10 @@ function colorRow(variant, index) {
   name.value = variant.name || "";
   name.placeholder = "Nome da cor";
   name.addEventListener("input", () => { variant.name = name.value; });
+  const label = document.createElement("input");
+  label.value = variant.label || "";
+  label.placeholder = "Descrição da cor";
+  label.addEventListener("input", () => { variant.label = label.value; });
   const color = document.createElement("input");
   color.type = "color";
   color.value = /^#[0-9a-fA-F]{6}$/.test(variant.color || "") ? variant.color : "#8a6844";
@@ -649,7 +671,7 @@ function colorRow(variant, index) {
     draft.variants.splice(index, 1);
     paint();
   });
-  row.append(visible, name, color);
+  row.append(visible, name, label, color);
   if (variant.image) {
     const img = document.createElement("img");
     img.src = variant.image;
@@ -679,9 +701,398 @@ function uploadInto(input, done) {
   reader.readAsDataURL(file);
 }
 
+function openFinance() {
+  view = "financeiro";
+  draft = null;
+  financeDraft = null;
+  financeStatus = "";
+  paint();
+}
+
+function financeKeep(date) {
+  return financeMonth === "tudo" || String(date || "").slice(0, 7) === financeMonth;
+}
+
+function financeView() {
+  const book = finance || { sales: [], purchases: [], statement: [], stock: [], tasks: [], months: ["tudo"] };
+  const sales = book.sales.filter((item) => financeKeep(item.date));
+  const payments = book.purchases.filter((item) => item.source !== "item" && financeKeep(item.date));
+  const items = book.purchases.filter((item) => item.source === "item");
+  const statement = book.statement.filter((item) => financeKeep(item.date));
+  return { sales, payments, items, statement, stock: book.stock, tasks: book.tasks, months: book.months || ["tudo"] };
+}
+
+function financeSummary(rows) {
+  const sold = rows.sales.reduce((sum, item) => sum + Number(item.gross || 0), 0);
+  const received = rows.sales.reduce((sum, item) => sum + Number(item.received || 0), 0);
+  const open = rows.sales.filter((item) => item.status === "a-pagar").reduce((sum, item) => sum + Number(item.gross || 0), 0);
+  const spent = rows.payments.reduce((sum, item) => sum + Number(item.total || 0), 0);
+  return {
+    sold, received, open, spent,
+    result: received - spent
+  };
+}
+
+function showDay(value) {
+  const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : "—";
+}
+
+function financeTable(headers, records, fill) {
+  const wrap = el("div", "admin-table-wrap");
+  const table = el("table", "admin-table admin-table-plain");
+  const head = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  headers.forEach((label) => headRow.append(el("th", "", label)));
+  head.append(headRow);
+  const body = document.createElement("tbody");
+  records.forEach((record) => body.append(fill(record)));
+  table.append(head, body);
+  wrap.append(table);
+  return wrap;
+}
+
+function cellText(value) {
+  const cell = document.createElement("td");
+  cell.textContent = value || "—";
+  return cell;
+}
+
+function cellMoney(value) {
+  const cell = document.createElement("td");
+  cell.className = "num";
+  cell.textContent = value == null || value === "" ? "—" : brl(value);
+  return cell;
+}
+
+async function reloadFinance(next) {
+  finance = next;
+  financeDraft = null;
+  paint();
+}
+
+function paintFinance() {
+  const pageScroll = window.scrollY;
+  const rows = financeView();
+  const summary = financeSummary(rows);
+  const shell = frame("Financeiro", "Vendas, compras e o que a planilha já tinha. A exportação sai em Excel.");
+  const tools = el("div", "admin-tools");
+  const month = document.createElement("select");
+  rows.months.forEach((value) => month.append(new Option(value === "tudo" ? "Tudo" : value, value)));
+  if (!rows.months.includes(financeMonth)) financeMonth = "tudo";
+  month.value = financeMonth;
+  month.addEventListener("change", () => {
+    financeMonth = month.value;
+    paint();
+  });
+  const books = el("div", "admin-books");
+  [
+    ["vendas", "Vendas"],
+    ["compras", "Compras"],
+    ["itens", "Itens"],
+    ["extrato", "Extrato"],
+    ["estoque", "Estoque"],
+    ["pendencias", "Pendências"]
+  ].forEach(([key, label]) => {
+    books.append(viewButton(label, financeBook === key, () => {
+      financeBook = key;
+      financeDraft = null;
+      financeStatus = "";
+      paint();
+    }));
+  });
+  const download = el("button", "btn btn-line", "Exportar Excel");
+  download.type = "button";
+  download.addEventListener("click", exportFinance);
+  tools.append(month, books, download);
+
+  const cards = el("div", "admin-cards admin-cards-five");
+  [
+    [summary.sold, "Vendido"],
+    [summary.received, "Recebido"],
+    [summary.open, "A receber"],
+    [summary.spent, "Pago"],
+    [summary.result, "Resultado"]
+  ].forEach(([value, label]) => {
+    const card = el("div", "admin-card");
+    card.append(el("span", "admin-card-value", brl(value)), el("span", "admin-card-label", label));
+    cards.append(card);
+  });
+
+  const section = el("section", "admin-section");
+  if (!finance) {
+    section.append(el("p", "", "Não consegui abrir o financeiro."));
+  } else if (financeBook === "vendas") {
+    section.append(el("h2", "", "Vendas"), el("p", "", `${rows.sales.length} no período. A receber continua em aberto.`));
+    section.append(rows.sales.length ? salesTable(rows.sales) : el("p", "admin-empty", "Nenhuma venda nesse período."));
+    section.append(saleForm());
+  } else if (financeBook === "compras") {
+    section.append(el("h2", "", "Compras"), el("p", "", "Pagamentos com data. Entram no resultado do período."));
+    section.append(rows.payments.length ? purchaseTable(rows.payments) : el("p", "admin-empty", "Nenhuma compra nesse período."));
+    section.append(purchaseForm());
+  } else if (financeBook === "itens") {
+    section.append(el("h2", "", "Itens de compra"), el("p", "", "Lista detalhada, sem data. Não entra no resultado para não contar duas vezes."));
+    section.append(rows.items.length ? purchaseTable(rows.items) : el("p", "admin-empty", "Nenhum item."));
+  } else if (financeBook === "extrato") {
+    section.append(el("h2", "", "Extrato"), el("p", "", "Conferência do banco. Não soma de novo nas vendas."));
+    section.append(rows.statement.length ? statementTable(rows.statement) : el("p", "admin-empty", "Nenhum lançamento nesse período."));
+  } else if (financeBook === "estoque") {
+    section.append(el("h2", "", "Estoque"), el("p", "", "Contagem da planilha, não a quantidade de cada armação."));
+    section.append(stockTable(rows.stock));
+  } else {
+    const open = rows.tasks.filter((task) => !task.done).length;
+    section.append(el("h2", "", "Pendências"), el("p", "", `${open} em aberto.`));
+    section.append(taskTable(rows.tasks));
+  }
+  if (financeStatus) section.append(el("p", "admin-status", financeStatus));
+  shell.append(tools, cards, section);
+  root.replaceChildren(shell);
+  if (pageScroll) window.scrollTo(0, pageScroll);
+}
+
+function salesTable(records) {
+  return financeTable(["Data", "Onde", "Nome", "Pagamento", "Venda", "Recebido", ""], records, (sale) => {
+    const tr = document.createElement("tr");
+    if (sale.status === "a-pagar") tr.className = "admin-due";
+    const items = sale.items.map((item) => [item.item, item.reference, item.color].filter(Boolean).join(" ")).filter(Boolean).join(" · ");
+    tr.append(cellText(showDay(sale.date)), cellText(sale.place), cellText(items ? `${sale.customer} · ${items}` : sale.customer), cellText(sale.payment), cellMoney(sale.gross), cellMoney(sale.status === "a-pagar" ? null : sale.received));
+    tr.append(removeCell(() => removeEntry(`/api/admin/finance/sales/${encodeURIComponent(sale.id)}`)));
+    return tr;
+  });
+}
+
+function purchaseTable(records) {
+  return financeTable(["Data", "Categoria", "Descrição", "Total", "Pagamento", ""], records, (purchase) => {
+    const tr = document.createElement("tr");
+    const who = [purchase.supplier, purchase.description].filter(Boolean).join(" · ");
+    const payment = purchase.installments ? `${purchase.payment} · ${purchase.installments}x` : purchase.payment;
+    tr.append(cellText(purchase.date ? showDay(purchase.date) : ""), cellText(purchase.category), cellText(who), cellMoney(purchase.total), cellText(payment));
+    tr.append(removeCell(() => removeEntry(`/api/admin/finance/purchases/${encodeURIComponent(purchase.id)}`)));
+    return tr;
+  });
+}
+
+function statementTable(records) {
+  return financeTable(["Data", "Direção", "Onde", "Valor", "Obs"], records, (line) => {
+    const tr = document.createElement("tr");
+    tr.append(cellText(showDay(line.date)), cellText(line.direction), cellText(line.place || line.description), cellMoney(line.amount), cellText(line.note));
+    return tr;
+  });
+}
+
+function stockTable(records) {
+  return financeTable(["Referência", "Item", "Qtd", "Público", "Material", "Tipo"], records, (line) => {
+    const tr = document.createElement("tr");
+    const qty = document.createElement("td");
+    qty.className = "num";
+    qty.textContent = countLabel(line.quantity);
+    tr.append(cellText(line.snapshot), cellText(line.item), qty, cellText(line.audience), cellText(line.material), cellText(line.kind || line.note));
+    return tr;
+  });
+}
+
+function taskTable(records) {
+  return financeTable(["", "Pendência", "Obs"], records, (task) => {
+    const tr = document.createElement("tr");
+    const box = document.createElement("td");
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.checked = task.done;
+    input.addEventListener("change", () => toggleTask(task, input.checked));
+    box.append(input);
+    tr.append(box, cellText(task.title), cellText(task.note));
+    return tr;
+  });
+}
+
+function removeCell(onClick) {
+  const cell = document.createElement("td");
+  const button = el("button", "linkish", "Excluir");
+  button.type = "button";
+  button.addEventListener("click", onClick);
+  cell.append(button);
+  return cell;
+}
+
+function financeField(label, node) {
+  return field(label, node);
+}
+
+function inputOf(value, onInput, type) {
+  const input = document.createElement("input");
+  input.type = type || "text";
+  input.value = value == null ? "" : value;
+  input.addEventListener("input", () => onInput(input.value));
+  return input;
+}
+
+function saleForm() {
+  const draftSale = financeDraft && financeDraft.kind === "venda" ? financeDraft : null;
+  const form = el("form", "admin-finance-form");
+  form.append(el("h2", "", draftSale ? "Editar venda" : "Nova venda"));
+  const grid = el("div", "admin-grid");
+  const data = draftSale || { date: "", place: "", customer: "", payment: "", gross: "", fee: "", note: "", status: "recebido" };
+  const state = { ...data };
+  grid.append(
+    financeField("Data", inputOf(state.date, (value) => { state.date = value; }, "date")),
+    financeField("Onde", inputOf(state.place, (value) => { state.place = value; })),
+    financeField("Nome", inputOf(state.customer, (value) => { state.customer = value; })),
+    financeField("Pagamento", inputOf(state.payment, (value) => { state.payment = value; }))
+  );
+  const money = el("div", "admin-grid");
+  money.append(
+    financeField("Venda", inputOf(state.gross, (value) => { state.gross = value; }, "number")),
+    financeField("Taxa", inputOf(state.fee, (value) => { state.fee = value; }, "number")),
+    financeField("Obs", inputOf(state.note, (value) => { state.note = value; }))
+  );
+  const open = document.createElement("input");
+  open.type = "checkbox";
+  open.checked = state.status === "a-pagar";
+  open.addEventListener("change", () => { state.status = open.checked ? "a-pagar" : "recebido"; });
+  const openRow = el("label", "admin-publish");
+  openRow.append(open, document.createTextNode("Ainda não recebido"));
+  const save = el("button", "btn btn-dark", draftSale ? "Guardar" : "Lançar venda");
+  save.type = "submit";
+  form.append(grid, money, openRow, save);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    save.disabled = true;
+    try {
+      const payload = await api("/api/admin/finance/sales", {
+        method: "POST",
+        body: JSON.stringify({
+          id: draftSale ? draftSale.id : undefined,
+          date: state.date,
+          place: state.place,
+          customer: state.customer,
+          payment: state.payment,
+          gross: Number(state.gross || 0),
+          fee: Number(state.fee || 0),
+          note: state.note,
+          status: state.status,
+          items: draftSale && draftSale.items ? draftSale.items : []
+        })
+      });
+      financeStatus = "Venda lançada.";
+      await reloadFinance(payload.finance);
+    } catch (error) {
+      financeStatus = error.message;
+      paint();
+    }
+  });
+  return form;
+}
+
+function purchaseForm() {
+  const form = el("form", "admin-finance-form");
+  form.append(el("h2", "", "Nova compra"));
+  const state = { date: "", supplier: "", description: "", category: "", quantity: "", unit: "", total: "", payment: "", installments: "", note: "" };
+  const grid = el("div", "admin-grid");
+  grid.append(
+    financeField("Data", inputOf(state.date, (value) => { state.date = value; }, "date")),
+    financeField("Fornecedor", inputOf(state.supplier, (value) => { state.supplier = value; })),
+    financeField("Descrição", inputOf(state.description, (value) => { state.description = value; })),
+    financeField("Categoria", inputOf(state.category, (value) => { state.category = value; }))
+  );
+  const money = el("div", "admin-grid");
+  money.append(
+    financeField("Quantidade", inputOf(state.quantity, (value) => { state.quantity = value; }, "number")),
+    financeField("Preço un", inputOf(state.unit, (value) => { state.unit = value; }, "number")),
+    financeField("Total", inputOf(state.total, (value) => { state.total = value; }, "number")),
+    financeField("Pagamento", inputOf(state.payment, (value) => { state.payment = value; }))
+  );
+  const save = el("button", "btn btn-dark", "Lançar compra");
+  save.type = "submit";
+  form.append(grid, money, save);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    save.disabled = true;
+    try {
+      const payload = await api("/api/admin/finance/purchases", {
+        method: "POST",
+        body: JSON.stringify({
+          date: state.date,
+          supplier: state.supplier,
+          description: state.description,
+          category: state.category,
+          quantity: state.quantity === "" ? null : Number(state.quantity),
+          unit: state.unit === "" ? null : Number(state.unit),
+          total: Number(state.total || 0),
+          payment: state.payment,
+          installments: state.installments === "" ? null : Number(state.installments),
+          note: state.note
+        })
+      });
+      financeStatus = "Compra lançada.";
+      await reloadFinance(payload.finance);
+    } catch (error) {
+      financeStatus = error.message;
+      paint();
+    }
+  });
+  return form;
+}
+
+async function removeEntry(url) {
+  if (!window.confirm("Excluir este lançamento?")) return;
+  try {
+    const payload = await api(url, { method: "DELETE" });
+    financeStatus = "Lançamento excluído.";
+    await reloadFinance(payload.finance);
+  } catch (error) {
+    financeStatus = error.message;
+    paint();
+  }
+}
+
+async function toggleTask(task, done) {
+  try {
+    const payload = await api(`/api/admin/finance/tasks/${encodeURIComponent(task.id)}`, {
+      method: "POST",
+      body: JSON.stringify({ done })
+    });
+    finance = payload.finance;
+    financeStatus = "";
+  } catch (error) {
+    financeStatus = error.message;
+    paint();
+  }
+}
+
+async function exportFinance() {
+  try {
+    const response = await fetch(`/api/admin/finance/export?month=${encodeURIComponent(financeMonth)}`, { credentials: "same-origin" });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.error || "Não consegui exportar.");
+    }
+    const blob = await response.blob();
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = financeMonth === "tudo" ? "lukforme-financeiro.xls" : `lukforme-financeiro-${financeMonth}.xls`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  } catch (error) {
+    financeStatus = error.message;
+    paint();
+  }
+}
+
+function costField() {
+  const input = document.createElement("input");
+  input.type = "number";
+  input.min = "0";
+  input.step = "0.01";
+  input.placeholder = "Só no admin";
+  input.value = draft.cost != null && draft.cost !== "" ? draft.cost : "";
+  input.addEventListener("input", () => { draft.cost = input.value === "" ? null : Number(input.value); });
+  return field("Custo", input);
+}
+
 async function openPanel() {
   const data = await api("/api/admin/products");
   products = data.products || [];
+  finance = await api("/api/admin/finance").catch(() => null);
   view = "painel";
   lens = "";
   group = "todos";

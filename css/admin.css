@@ -393,9 +393,35 @@
   cursor: pointer;
 }
 .admin-delete { margin-left: auto; color: #7a3d36; }
+.admin-books {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem;
+  padding: 0.18rem;
+  background: var(--bg);
+  border-radius: 999px;
+}
+.admin-books button {
+  border: 0;
+  background: transparent;
+  border-radius: 999px;
+  padding: 0.38rem 0.75rem;
+  font: inherit;
+  cursor: pointer;
+}
+.admin-books button[aria-pressed="true"] { background: #1c1712; color: #fff; }
+.admin-cards-five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.admin-cards-five .admin-card { cursor: default; }
+.admin-cards-five .admin-card-value { font-size: 1.28rem; }
+.admin-table-plain th, .admin-table-plain td { text-align: left; white-space: nowrap; }
+.admin-table-plain td:nth-child(3) { white-space: normal; }
+.admin-table-plain td.num, .admin-table-plain th.num { text-align: right; white-space: nowrap; }
+.admin-table .admin-due td { background: #f8f1ea; }
+.admin-finance-form { margin-top: 1.2rem; padding-top: 0.4rem; border-top: 1px solid var(--border); }
+.admin-finance-form h2 { margin-top: 0.6rem; }
 @media (max-width: 860px) {
   .admin-layout, .admin-grid { grid-template-columns: 1fr; }
-  .admin-cards { grid-template-columns: 1fr 1fr; }
+  .admin-cards, .admin-cards-five { grid-template-columns: 1fr 1fr; }
   .admin-field.span-2 { grid-column: auto; }
   .admin-list { max-height: none; }
   .admin-tools select { flex: 1 1 180px; width: auto; }
@@ -403,5 +429,5 @@
 }
 @media (max-width: 560px) {
   .admin { width: min(1180px, calc(100% - 1.4rem)); }
-  .admin-cards { grid-template-columns: 1fr; }
+  .admin-cards, .admin-cards-five { grid-template-columns: 1fr; }
 }

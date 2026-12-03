@@ -9,6 +9,7 @@ const REMOVED_FILE = path.join(DATA_DIR, "catalog-removed.json");
 const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
 const SEED_FILE = path.join(ROOT, "js", "catalog-data.js");
 const NOVAS_FILE = path.join(ROOT, "js", "catalog-novas.js");
+const ENRICH_FILE = path.join(ROOT, "js", "catalog-enrichment.js");
 
 let products = [];
 
@@ -31,6 +32,13 @@ function parseSize(size) {
 
 function text(value, max) {
   return String(value || "").replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+function money(value) {
+  if (value == null || value === "") return null;
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < 0 || number > 1000000) return null;
+  return Math.round(number * 100) / 100;
 }
 
 function normalize(raw) {
@@ -57,8 +65,17 @@ function normalize(raw) {
       .map((item) => text(item, 240))
       .filter(Boolean)
       .slice(0, 12),
+    cost: money(raw.cost),
+    material: text(raw.material, 40),
+    shape: text(raw.shape, 40),
+    audience: text(raw.audience, 40),
+    supplier: text(raw.supplier, 40),
+    detail: text(raw.detail, 80),
+    fit: text(raw.fit, 8),
+    reorder: text(raw.reorder, 20),
     variants: variants.map((variant) => ({
       name: text(variant.name, 40),
+      label: text(variant.label, 80),
       image: text(variant.image, 240),
       color: /^#[0-9a-fA-F]{6}$/.test(String(variant.color || "")) ? String(variant.color).toLowerCase() : "#8a6844",
       visible: variant.visible !== false
@@ -129,8 +146,44 @@ function load() {
     }
   }
   products = source.map(normalize).filter((item) => item.id && item.code);
-  if (!Array.isArray(raw) || !raw.length || added) saveFile();
+  const enriched = applyEnrichment(removed);
+  if (!Array.isArray(raw) || !raw.length || added || enriched) saveFile();
   return products;
+}
+
+function applyEnrichment(removed) {
+  const rows = readCatalogFile(ENRICH_FILE, "LUK_ENRICH");
+  if (!rows.length) return false;
+  let changed = false;
+  for (const raw of rows) {
+    if (!raw || !raw.code) continue;
+    const code = String(raw.code).toLowerCase();
+    const current = products.find((item) => String(item.code).toLowerCase() === code);
+    if (!current) {
+      const product = normalize(raw);
+      if (!product.id || !product.code || wasRemoved(product, removed)) continue;
+      products.push(product);
+      changed = true;
+      continue;
+    }
+    const incoming = normalize(raw);
+    for (const key of ["cost", "material", "shape", "audience", "supplier", "detail", "fit", "reorder"]) {
+      const empty = current[key] == null || current[key] === "";
+      if (empty && incoming[key] != null && incoming[key] !== "") {
+        current[key] = incoming[key];
+        changed = true;
+      }
+    }
+    for (const variant of incoming.variants) {
+      if (!variant.label) continue;
+      const found = current.variants.find((item) => item.name.toLowerCase() === variant.name.toLowerCase());
+      if (found && !found.label) {
+        found.label = variant.label;
+        changed = true;
+      }
+    }
+  }
+  return changed;
 }
 
 function saveFile() {
@@ -229,6 +282,14 @@ function applyEdit(current, input) {
     temple: input.temple,
     image: input.image,
     photos: input.photos != null ? input.photos : current.photos,
+    cost: "cost" in input ? input.cost : current.cost,
+    material: "material" in input ? input.material : current.material,
+    shape: "shape" in input ? input.shape : current.shape,
+    audience: "audience" in input ? input.audience : current.audience,
+    supplier: "supplier" in input ? input.supplier : current.supplier,
+    detail: "detail" in input ? input.detail : current.detail,
+    fit: "fit" in input ? input.fit : current.fit,
+    reorder: "reorder" in input ? input.reorder : current.reorder,
     variants: input.variants,
     code: input.code,
     line: input.line,
