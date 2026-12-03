@@ -4,6 +4,23 @@ let draft = null;
 let query = "";
 let group = "todos";
 let status = "";
+let view = "painel";
+let lens = "";
+
+const LENSES = {
+  loja: { label: "Na loja", test: (product) => inStore(product) },
+  fora: { label: "Fora da loja", test: (product) => offStore(product) },
+  venda: { label: "À venda", test: (product) => onSale(product) },
+  falta: { label: "Em falta", test: (product) => outOfStock(product) },
+  classificar: { label: "A classificar", test: (product) => !inStore(product) && unclassified(product) },
+  "sem-nome": { label: "Sem nome", test: (product) => !inStore(product) && unnamed(product) },
+  "sem-preco": { label: "Sem preço", test: (product) => !inStore(product) && missingPrice(product) },
+  "sem-medidas": { label: "Sem medidas", test: (product) => !inStore(product) && missingMeasures(product) },
+  "sem-foto": { label: "Cor visível sem foto", test: (product) => !inStore(product) && colorWithoutPhoto(product) },
+  "loja-titulo": { label: "Na loja, sem título", test: (product) => inStore(product) && unnamed(product) },
+  "loja-medidas": { label: "Na loja, sem medidas", test: (product) => inStore(product) && missingMeasures(product) },
+  "loja-descricao": { label: "Na loja, sem descrição", test: (product) => inStore(product) && missingDescription(product) }
+};
 
 function brl(value) {
   return Number(value || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -70,28 +87,278 @@ function paintLogin(message) {
   root.replaceChildren(form);
 }
 
+function clean(value) {
+  return String(value || "").replace(/\s+/g, " ").trim();
+}
+
+function inStore(product) {
+  return product.published !== false && Number(product.price) >= 1;
+}
+
+function offStore(product) {
+  return product.published === false;
+}
+
+function outOfStock(product) {
+  return Boolean(clean(product.note));
+}
+
+function onSale(product) {
+  return inStore(product) && !outOfStock(product);
+}
+
+function unnamed(product) {
+  const title = clean(product.title);
+  return !title || title.toLowerCase() === "sem nome";
+}
+
+function unclassified(product) {
+  return [product.group, product.line, product.category].some((value) => clean(value).toLowerCase() === "a classificar");
+}
+
+function missingMeasures(product) {
+  return !(Number(product.horizontal) > 0 && Number(product.bridge) > 0 && Number(product.temple) > 0);
+}
+
+function missingPrice(product) {
+  return !(Number(product.price) >= 1);
+}
+
+function missingDescription(product) {
+  return !clean(product.description);
+}
+
+function colorWithoutPhoto(product) {
+  return (product.variants || []).some((variant) => variant.visible !== false && !clean(variant.image));
+}
+
+function colorCount(product) {
+  return (product.variants || []).filter((variant) => variant.visible !== false).length;
+}
+
+function countLabel(value) {
+  return Number(value || 0).toLocaleString("pt-BR");
+}
+
+function matchesLens(product) {
+  const rule = LENSES[lens];
+  return !rule || rule.test(product);
+}
+
+function collectionName(product) {
+  return clean(product.group) || "Sem coleção";
+}
+
 function filtered() {
   const q = query.trim().toLowerCase();
   return products.filter((item) => {
-    if (group !== "todos" && item.group !== group) return false;
+    if (group !== "todos" && collectionName(item) !== group) return false;
+    if (!matchesLens(item)) return false;
     if (!q) return true;
     return `${item.title} ${item.name} ${item.code} ${item.line} ${item.category}`.toLowerCase().includes(q);
   });
 }
 
+function showCatalog(next) {
+  view = "catalogo";
+  draft = null;
+  status = "";
+  if (next) {
+    if ("lens" in next) lens = next.lens;
+    if ("group" in next) group = next.group;
+    if ("query" in next) query = next.query;
+  }
+  paint();
+}
+
+function collectionRows() {
+  const map = new Map();
+  products.forEach((product) => {
+    const name = collectionName(product);
+    if (!map.has(name)) map.set(name, []);
+    map.get(name).push(product);
+  });
+  return [...map.entries()]
+    .map(([name, items]) => ({ name, items, queue: name.toLowerCase() === "a classificar" }))
+    .sort((a, b) => {
+      if (a.queue !== b.queue) return a.queue ? 1 : -1;
+      return b.items.length - a.items.length || a.name.localeCompare(b.name, "pt");
+    });
+}
+
+function openLens(nextLens, nextGroup) {
+  showCatalog({ lens: nextLens, group: nextGroup || "todos", query: "" });
+}
+
 function paint() {
+  if (view === "painel") paintHome();
+  else paintCatalog();
+}
+
+function viewButton(label, active, onClick) {
+  const button = el("button", "", label);
+  button.type = "button";
+  button.setAttribute("aria-pressed", String(active));
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+function frame(title, subtitle) {
   const shell = el("div", "admin");
   const bar = el("div", "admin-bar");
   const heading = el("div");
-  heading.append(el("h1", "", "Catálogo"), el("p", "", "Um salvamento atualiza a loja e o Google Shopping."));
+  heading.append(el("h1", "", title), el("p", "", subtitle));
+  const nav = el("nav", "admin-nav");
+  nav.append(
+    viewButton("Painel", view === "painel", () => {
+      view = "painel";
+      draft = null;
+      paint();
+    }),
+    viewButton("Catálogo", view === "catalogo", () => {
+      showCatalog({ lens: "", group: "todos", query: "" });
+    })
+  );
   const logout = el("button", "btn btn-line", "Sair");
   logout.type = "button";
   logout.addEventListener("click", async () => {
     await api("/api/admin/logout", { method: "POST", body: "{}" });
     draft = null;
+    view = "painel";
+    lens = "";
+    group = "todos";
+    query = "";
     paintLogin();
   });
-  bar.append(heading, logout);
+  const end = el("div", "admin-bar-end");
+  end.append(nav, logout);
+  bar.append(heading, end);
+  shell.append(bar);
+  return shell;
+}
+
+function statCard(value, label, onClick) {
+  const button = el("button", "admin-card");
+  button.type = "button";
+  button.append(el("span", "admin-card-value", countLabel(value)), el("span", "admin-card-label", label));
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+function gapButton(key, label) {
+  const button = el("button", "admin-pill");
+  button.type = "button";
+  const count = products.filter((product) => LENSES[key].test(product)).length;
+  button.append(el("strong", "", countLabel(count)), el("span", "", label));
+  button.addEventListener("click", () => openLens(key));
+  return button;
+}
+
+function paintHome() {
+  const shell = frame("Painel", "Modelos, coleções e o que ainda falta preencher.");
+  const home = el("div", "admin-home");
+  const cards = el("div", "admin-cards");
+  cards.append(
+    statCard(products.length, "No catálogo", () => openLens("", "todos")),
+    statCard(products.filter(inStore).length, "Na loja", () => openLens("loja")),
+    statCard(products.filter(offStore).length, "Fora da loja", () => openLens("fora"))
+  );
+  const split = el("div", "admin-card-split");
+  split.append(
+    statCard(products.filter(onSale).length, "À venda", () => openLens("venda")),
+    statCard(products.filter(outOfStock).length, "Em falta", () => openLens("falta"))
+  );
+  split.querySelectorAll(".admin-card").forEach((button) => button.classList.remove("admin-card"));
+  cards.append(split);
+
+  const publish = el("section", "admin-section");
+  publish.append(
+    el("h2", "", "Para publicar"),
+    el("p", "", "Fora da loja. Cada número abre essa lista.")
+  );
+  const publishRow = el("div", "admin-pills");
+  [
+    ["classificar", "A classificar"],
+    ["sem-nome", "Sem nome"],
+    ["sem-preco", "Sem preço"],
+    ["sem-medidas", "Sem medidas"],
+    ["sem-foto", "Cor visível sem foto"]
+  ].forEach(([key, label]) => publishRow.append(gapButton(key, label)));
+  publish.append(publishRow);
+
+  const weak = el("section", "admin-section");
+  weak.append(
+    el("h2", "", "Já na loja"),
+    el("p", "", "Já aparecem na vitrine, com a ficha incompleta.")
+  );
+  const weakRow = el("div", "admin-pills");
+  [
+    ["loja-titulo", "Sem título"],
+    ["loja-medidas", "Sem medidas"],
+    ["loja-descricao", "Sem descrição"]
+  ].forEach(([key, label]) => weakRow.append(gapButton(key, label)));
+  weak.append(weakRow);
+
+  const stock = el("section", "admin-section");
+  stock.append(
+    el("h2", "", "Por coleção"),
+    el("p", "", "Modelos e cores visíveis. Em falta é o aviso da ficha, não a quantidade de peças.")
+  );
+  stock.append(collectionTable());
+  home.append(cards, publish, weak, stock);
+  shell.append(home);
+  root.replaceChildren(shell);
+}
+
+function collectionTable() {
+  const wrap = el("div", "admin-table-wrap");
+  const table = el("table", "admin-table");
+  const head = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  ["Coleção", "Modelos", "Na loja", "Fora da loja", "À venda", "Em falta", "Cores"].forEach((label) => {
+    headRow.append(el("th", "", label));
+  });
+  head.append(headRow);
+  const body = document.createElement("tbody");
+  collectionRows().forEach((row) => {
+    const tr = document.createElement("tr");
+    if (row.queue) tr.className = "admin-queue";
+    const nameCell = document.createElement("td");
+    const nameButton = el("button", "admin-num", row.name);
+    nameButton.type = "button";
+    nameButton.addEventListener("click", () => openLens("", row.name));
+    nameCell.append(nameButton);
+    tr.append(nameCell);
+    [
+      ["", row.items.length],
+      ["loja", row.items.filter(inStore).length],
+      ["fora", row.items.filter(offStore).length],
+      ["venda", row.items.filter(onSale).length],
+      ["falta", row.items.filter(outOfStock).length]
+    ].forEach(([key, value]) => {
+      const cell = document.createElement("td");
+      cell.append(countButton(value, () => openLens(key, row.name)));
+      tr.append(cell);
+    });
+    const colors = document.createElement("td");
+    colors.append(countButton(row.items.reduce((sum, product) => sum + colorCount(product), 0), () => openLens("", row.name)));
+    tr.append(colors);
+    body.append(tr);
+  });
+  table.append(head, body);
+  wrap.append(table);
+  return wrap;
+}
+
+function countButton(value, onClick) {
+  const button = el("button", "admin-num", countLabel(value));
+  button.type = "button";
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+function paintCatalog() {
+  const shell = frame("Catálogo", "Um salvamento atualiza a loja e o Google Shopping.");
 
   const tools = el("div", "admin-tools");
   const search = document.createElement("input");
@@ -103,20 +370,32 @@ function paint() {
     paint();
   });
   const select = document.createElement("select");
-  const groups = ["todos", ...new Set(products.map((item) => item.group).filter(Boolean))];
+  const groups = ["todos", ...new Set(products.map(collectionName))];
   groups.forEach((name) => select.append(new Option(name === "todos" ? "Todas as coleções" : name, name)));
   select.value = groups.includes(group) ? group : "todos";
   select.addEventListener("change", () => {
     group = select.value;
     paint();
   });
-  const pendingCount = products.filter((item) => item.published === false).length;
-  const pending = el("p", "admin-meta", pendingCount ? `${pendingCount} sem dados, fora da loja` : "");
-  tools.append(search, select, pending);
+  const active = [];
+  if (group !== "todos") active.push(group);
+  if (LENSES[lens]) active.push(LENSES[lens].label);
+  const meta = el("p", "admin-meta", active.length ? `${active.join(" · ")} · ${countLabel(filtered().length)} modelos` : `${countLabel(filtered().length)} modelos`);
+  tools.append(search, select, meta);
+  if (active.length) {
+    const clear = el("button", "linkish", "Ver todos");
+    clear.type = "button";
+    clear.addEventListener("click", () => showCatalog({ lens: "", group: "todos", query: "" }));
+    tools.append(clear);
+  }
 
   const layout = el("div", "admin-layout");
   const list = el("div", "admin-list");
-  filtered().forEach((product) => {
+  const visible = filtered();
+  if (!visible.length) {
+    list.append(el("p", "admin-empty", "Nenhuma armação com esse filtro."));
+  }
+  visible.forEach((product) => {
     const button = el("button", "admin-item");
     button.type = "button";
     button.setAttribute("aria-pressed", String(draft && draft.id === product.id));
@@ -147,7 +426,7 @@ function paint() {
     editor.append(editorForm());
   }
   layout.append(list, editor);
-  shell.append(bar, tools, layout);
+  shell.append(tools, layout);
   root.replaceChildren(shell);
 }
 
@@ -380,6 +659,11 @@ function uploadInto(input, done) {
 async function openPanel() {
   const data = await api("/api/admin/products");
   products = data.products || [];
+  view = "painel";
+  lens = "";
+  group = "todos";
+  query = "";
+  draft = null;
   paint();
 }
 
