@@ -419,6 +419,27 @@
 .admin-table-plain td.lines { white-space: pre-line; }
 .admin-table-plain td.num, .admin-table-plain th.num { text-align: right; white-space: nowrap; }
 .admin-table .admin-due td { background: #f8f1ea; }
+.admin-overview { display: flex; flex-direction: column; gap: 1.15rem; }
+.admin-block h3 { margin: 0 0 0.35rem; font-size: 1rem; }
+.admin-block p { margin: 0 0 0.55rem; color: var(--text-dim); }
+.admin-block .admin-cards { margin-bottom: 0; }
+.admin-actions { white-space: nowrap; }
+.admin-actions .linkish + .linkish { margin-left: 0.7rem; }
+.admin-table .admin-editing td { background: #f4efe8; }
+.admin-lines { display: flex; flex-direction: column; gap: 0.7rem; margin: 0.2rem 0 0.9rem; }
+.admin-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+  align-items: flex-end;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg);
+}
+.admin-line .admin-field { flex: 1 1 140px; margin-bottom: 0; }
+.admin-line .linkish { margin-bottom: 0.55rem; }
+.admin-form-actions { display: flex; gap: 0.6rem; align-items: center; }
 .admin-finance-form { margin-top: 1.2rem; padding-top: 0.4rem; border-top: 1px solid var(--border); }
 .admin-finance-form h2 { margin-top: 0.6rem; }
 @media (max-width: 860px) {

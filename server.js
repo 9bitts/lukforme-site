@@ -110,6 +110,18 @@ const server = http.createServer((req, res) => {
     saveFinance(req, res, finance.savePurchase).catch((error) => fail(res, error));
     return;
   }
+  if (pathname === "/api/admin/finance/statements" && req.method === "POST") {
+    saveFinance(req, res, finance.saveStatement).catch((error) => fail(res, error));
+    return;
+  }
+  if (pathname === "/api/admin/finance/stock" && req.method === "POST") {
+    saveFinance(req, res, finance.saveStock).catch((error) => fail(res, error));
+    return;
+  }
+  if (pathname === "/api/admin/finance/tasks" && req.method === "POST") {
+    saveFinance(req, res, finance.saveTask).catch((error) => fail(res, error));
+    return;
+  }
   const financeSale = pathname.match(/^\/api\/admin\/finance\/sales\/([^/]+)$/);
   if (financeSale && req.method === "DELETE") {
     removeFinance(req, res, () => finance.removeSale(decodeURIComponent(financeSale[1])));
@@ -120,9 +132,23 @@ const server = http.createServer((req, res) => {
     removeFinance(req, res, () => finance.removePurchase(decodeURIComponent(financePurchase[1])));
     return;
   }
+  const financeStatement = pathname.match(/^\/api\/admin\/finance\/statements\/([^/]+)$/);
+  if (financeStatement && req.method === "DELETE") {
+    removeFinance(req, res, () => finance.removeStatement(decodeURIComponent(financeStatement[1])));
+    return;
+  }
+  const financeStock = pathname.match(/^\/api\/admin\/finance\/stock\/([^/]+)$/);
+  if (financeStock && req.method === "DELETE") {
+    removeFinance(req, res, () => finance.removeStock(decodeURIComponent(financeStock[1])));
+    return;
+  }
   const financeTask = pathname.match(/^\/api\/admin\/finance\/tasks\/([^/]+)$/);
   if (financeTask && req.method === "POST") {
     saveFinance(req, res, (body) => finance.setTask(decodeURIComponent(financeTask[1]), body.done)).catch((error) => fail(res, error));
+    return;
+  }
+  if (financeTask && req.method === "DELETE") {
+    removeFinance(req, res, () => finance.removeTask(decodeURIComponent(financeTask[1])));
     return;
   }
   if (pathname.startsWith("/api/")) {

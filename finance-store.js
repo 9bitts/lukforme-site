@@ -251,7 +251,13 @@ function checkPurchase(purchase) {
 }
 
 function saveSale(input) {
-  const sale = normalizeSale({ ...input, id: input.id || freshId("venda") });
+  const existing = book.sales.find((item) => item.id === input.id);
+  const sale = normalizeSale({
+    ...(existing || {}),
+    ...input,
+    id: (existing && existing.id) || freshId("venda"),
+    items: Array.isArray(input.items) ? input.items : (existing && existing.items) || []
+  });
   checkSale(sale);
   const index = book.sales.findIndex((item) => item.id === sale.id);
   if (index >= 0) book.sales[index] = sale;
@@ -270,10 +276,12 @@ function removeSale(id) {
 
 function savePurchase(input) {
   const existing = book.purchases.find((item) => item.id === input.id);
+  const itemSource = input.source === "item" || (existing && existing.source === "item");
   const purchase = normalizePurchase({
+    ...(existing || {}),
     ...input,
-    id: input.id || freshId("compra"),
-    source: existing && existing.source === "item" ? "item" : "pagamento"
+    id: (existing && existing.id) || freshId(itemSource ? "item" : "compra"),
+    source: itemSource ? "item" : "pagamento"
   });
   checkPurchase(purchase);
   const index = book.purchases.findIndex((item) => item.id === purchase.id);
@@ -297,6 +305,91 @@ function setTask(id, done) {
   task.done = Boolean(done);
   save();
   return task;
+}
+
+function checkStatement(line) {
+  if (!line.date) fail("Informe a data do lançamento.");
+  if (!line.place && !line.description) fail("Informe de onde entrou ou para onde saiu.");
+}
+
+function saveStatement(input) {
+  const existing = book.statement.find((item) => item.id === input.id);
+  const line = normalizeStatement({
+    ...(existing || {}),
+    ...input,
+    id: (existing && existing.id) || freshId("extrato"),
+    side: input.side === "resumo" || (existing && existing.side === "resumo") ? "resumo" : "movimento"
+  });
+  checkStatement(line);
+  const index = book.statement.findIndex((item) => item.id === line.id);
+  if (index >= 0) book.statement[index] = line;
+  else book.statement.push(line);
+  save();
+  return line;
+}
+
+function removeStatement(id) {
+  const before = book.statement.length;
+  book.statement = book.statement.filter((item) => item.id !== id);
+  if (book.statement.length === before) fail("Não encontrei esse lançamento.", 404);
+  save();
+  return { id };
+}
+
+function checkStock(line) {
+  if (!line.item) fail("Informe o item.");
+  if (!line.snapshot) fail("Informe a data da contagem.");
+}
+
+function saveStock(input) {
+  const existing = book.stock.find((item) => item.id === input.id);
+  const line = normalizeStock({ ...(existing || {}), ...input, id: (existing && existing.id) || freshId("estoque") });
+  checkStock(line);
+  const index = book.stock.findIndex((item) => item.id === line.id);
+  if (index >= 0) book.stock[index] = line;
+  else book.stock.push(line);
+  save();
+  return line;
+}
+
+function removeStock(id) {
+  const before = book.stock.length;
+  book.stock = book.stock.filter((item) => item.id !== id);
+  if (book.stock.length === before) fail("Não encontrei esse item.", 404);
+  save();
+  return { id };
+}
+
+function saveTask(input) {
+  const existing = book.tasks.find((item) => item.id === input.id);
+  const task = normalizeTask({
+    ...(existing || {}),
+    title: input.title,
+    note: input.note,
+    done: existing ? existing.done : false,
+    id: (existing && existing.id) || freshId("pendencia")
+  });
+  if (!task.title) fail("Informe a pendência.");
+  const index = book.tasks.findIndex((item) => item.id === task.id);
+  if (index >= 0) book.tasks[index] = task;
+  else book.tasks.push(task);
+  save();
+  return task;
+}
+
+function removeTask(id) {
+  const before = book.tasks.length;
+  book.tasks = book.tasks.filter((item) => item.id !== id);
+  if (book.tasks.length === before) fail("Não encontrei essa pendência.", 404);
+  save();
+  return { id };
+}
+
+function spendKind(record) {
+  const text = `${record.category || ""} ${record.description || ""} ${record.supplier || ""} ${record.note || ""}`.toLowerCase();
+  if (/imposto|tribut|\bdas\b|simples nacional|\bicms\b|\biss\b|\binss\b|\bfgts\b|\birpj\b|\bcsll\b|cofins|\bpis\b/.test(text)) return "imposto";
+  if (/custo fixo|aluguel|sal[aá]rio|pr[oó]-?labore|energia|\bluz\b|[aá]gua|internet|contador|condom[ií]nio|telefone/.test(text)) return "fixo";
+  return "outro";
 }
 
 function xml(value) {
@@ -400,15 +493,26 @@ function workbook(month) {
   }
   const tasks = [["Situação", "Pendência", "Obs"]];
   for (const task of rows.tasks) tasks.push([task.done ? "Feito" : "Aberto", task.title, task.note]);
+  const payments = rows.purchases.filter((item) => item.source !== "item");
+  const taxes = round(payments.filter((item) => spendKind(item) === "imposto").reduce((sum, item) => sum + item.total, 0));
+  const fixed = round(payments.filter((item) => spendKind(item) === "fixo").reduce((sum, item) => sum + item.total, 0));
+  const inbound = round(rows.statement.filter((item) => item.direction === "Entrada").reduce((sum, item) => sum + item.amount, 0));
+  const outbound = round(rows.statement.filter((item) => item.direction !== "Entrada").reduce((sum, item) => sum + item.amount, 0));
   const resume = [
     ["Período", label],
     ["Vendido", summary.sold],
     ["Recebido", summary.received],
     ["A receber", summary.open],
     ["Taxas", summary.fees],
-    ["Pago a fornecedores", summary.spent],
+    ["Pago", summary.spent],
+    ["Impostos", taxes],
+    ["Custos fixos", fixed],
     ["Resultado", summary.result],
-    ["Itens de compra sem data", summary.items]
+    ["Itens de compra sem data", summary.items],
+    ["Entradas no extrato", inbound],
+    ["Saídas no extrato", outbound],
+    ["Saldo do extrato", round(inbound - outbound)],
+    ["Pendências em aberto", rows.tasks.filter((item) => !item.done).length]
   ];
   return `<?xml version="1.0"?>
 <?mso-application progid="Excel.Sheet"?>
@@ -433,6 +537,12 @@ module.exports = {
   removeSale,
   savePurchase,
   removePurchase,
+  saveStatement,
+  removeStatement,
+  saveStock,
+  removeStock,
+  saveTask,
+  removeTask,
   setTask,
   workbook,
   months
