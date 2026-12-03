@@ -3096,5 +3096,449 @@ window.LUK_NOVAS = [
       "assets/cores/novas/20261201_110949c.jpg",
       "assets/cores/novas/20261201_110950b.jpg"
     ]
+  },
+
+  {
+    "id": "NOVAN153949",
+    "category": "A classificar",
+    "group": "A classificar",
+    "line": "A classificar",
+    "code": "N153949",
+    "name": "",
+    "title": "Sem nome",
+    "subtitle": "",
+    "description": "",
+    "price": 0,
+    "note": "",
+    "published": false,
+    "horizontal": null,
+    "bridge": null,
+    "temple": null,
+    "image": "assets/cores/novas/20261203_153949.jpg",
+    "variants": [
+      {
+        "name": "C1",
+        "image": "assets/cores/novas/20261203_153949.jpg",
+        "color": "#8a6844",
+        "visible": true
+      }
+    ],
+    "photos": [
+      "assets/cores/novas/20261203_153949.jpg"
+    ]
+  },
+  {
+    "id": "NOVAN154916",
+    "category": "A classificar",
+    "group": "A classificar",
+    "line": "A classificar",
+    "code": "N154916",
+    "name": "",
+    "title": "Sem nome",
+    "subtitle": "",
+    "description": "",
+    "price": 0,
+    "note": "",
+    "published": false,
+    "horizontal": null,
+    "bridge": null,
+    "temple": null,
+    "image": "assets/cores/novas/20261203_154916.jpg",
+    "variants": [
+      {
+        "name": "C1",
+        "image": "assets/cores/novas/20261203_154916.jpg",
+        "color": "#8a6844",
+        "visible": true
+      }
+    ],
+    "photos": [
+      "assets/cores/novas/20261203_154916.jpg",
+      "assets/cores/novas/20261203_154919.jpg"
+    ]
+  },
+  {
+    "id": "NOVAN154956",
+    "category": "A classificar",
+    "group": "A classificar",
+    "line": "A classificar",
+    "code": "N154956",
+    "name": "",
+    "title": "Sem nome",
+    "subtitle": "",
+    "description": "",
+    "price": 0,
+    "note": "",
+    "published": false,
+    "horizontal": null,
+    "bridge": null,
+    "temple": null,
+    "image": "assets/cores/novas/20261203_154956.jpg",
+    "variants": [
+      {
+        "name": "C1",
+        "image": "assets/cores/novas/20261203_154956.jpg",
+        "color": "#8a6844",
+        "visible": true
+      }
+    ],
+    "photos": [
+      "assets/cores/novas/20261203_154956.jpg",
+      "assets/cores/novas/20261203_154946.jpg",
+      "assets/cores/novas/20261203_154958.jpg",
+      "assets/cores/novas/20261203_155002.jpg"
+    ]
+  },
+  {
+    "id": "NOVAN155018",
+    "category": "A classificar",
+    "group": "A classificar",
+    "line": "A classificar",
+    "code": "N155018",
+    "name": "",
+    "title": "Sem nome",
+    "subtitle": "",
+    "description": "",
+    "price": 0,
+    "note": "",
+    "published": false,
+    "horizontal": null,
+    "bridge": null,
+    "temple": null,
+    "image": "assets/cores/novas/20261203_155018.jpg",
+    "variants": [
+      {
+        "name": "C1",
+        "image": "assets/cores/novas/20261203_155018.jpg",
+        "color": "#8a6844",
+        "visible": true
+      }
+    ],
+    "photos": [
+      "assets/cores/novas/20261203_155018.jpg",
+      "assets/cores/novas/20261203_155013.jpg",
+      "assets/cores/novas/20261203_155020.jpg",
+      "assets/cores/novas/20261203_155024.jpg"
+    ]
+  },
+  {
+    "id": "NOVAN155045",
+    "category": "A classificar",
+    "group": "A classificar",
+    "line": "A classificar",
+    "code": "N155045",
+    "name": "",
+    "title": "Sem nome",
+    "subtitle": "",
+    "description": "",
+    "price": 0,
+    "note": "",
+    "published": false,
+    "horizontal": null,
+    "bridge": null,
+    "temple": null,
+    "image": "assets/cores/novas/20261203_155045.jpg",
+    "variants": [
+      {
+        "name": "C1",
+        "image": "assets/cores/novas/20261203_155045.jpg",
+        "color": "#8a6844",
+        "visible": true
+      }
+    ],
+    "photos": [
+      "assets/cores/novas/20261203_155045.jpg",
+      "assets/cores/novas/20261203_155039.jpg",
+      "assets/cores/novas/20261203_155049.jpg",
+      "assets/cores/novas/20261203_155052.jpg"
+    ]
+  },
+  {
+    "id": "NOVAN155114",
+    "category": "A classificar",
+    "group": "A classificar",
+    "line": "A classificar",
+    "code": "N155114",
+    "name": "",
+    "title": "Sem nome",
+    "subtitle": "",
+    "description": "",
+    "price": 0,
+    "note": "",
+    "published": false,
+    "horizontal": null,
+    "bridge": null,
+    "temple": null,
+    "image": "assets/cores/novas/20261203_155114.jpg",
+    "variants": [
+      {
+        "name": "C1",
+        "image": "assets/cores/novas/20261203_155114.jpg",
+        "color": "#8a6844",
+        "visible": true
+      }
+    ],
+    "photos": [
+      "assets/cores/novas/20261203_155114.jpg",
+      "assets/cores/novas/20261203_155119.jpg",
+      "assets/cores/novas/20261203_155123.jpg",
+      "assets/cores/novas/20261203_155126.jpg"
+    ]
+  },
+  {
+    "id": "NOVAN155144",
+    "category": "A classificar",
+    "group": "A classificar",
+    "line": "A classificar",
+    "code": "N155144",
+    "name": "",
+    "title": "Sem nome",
+    "subtitle": "",
+    "description": "",
+    "price": 0,
+    "note": "",
+    "published": false,
+    "horizontal": null,
+    "bridge": null,
+    "temple": null,
+    "image": "assets/cores/novas/20261203_155144.jpg",
+    "variants": [
+      {
+        "name": "C1",
+        "image": "assets/cores/novas/20261203_155144.jpg",
+        "color": "#8a6844",
+        "visible": true
+      }
+    ],
+    "photos": [
+      "assets/cores/novas/20261203_155144.jpg",
+      "assets/cores/novas/20261203_155138.jpg",
+      "assets/cores/novas/20261203_155147.jpg",
+      "assets/cores/novas/20261203_155151.jpg"
+    ]
+  },
+  {
+    "id": "NOVAN155247",
+    "category": "A classificar",
+    "group": "A classificar",
+    "line": "A classificar",
+    "code": "N155247",
+    "name": "",
+    "title": "Sem nome",
+    "subtitle": "",
+    "description": "",
+    "price": 0,
+    "note": "",
+    "published": false,
+    "horizontal": null,
+    "bridge": null,
+    "temple": null,
+    "image": "assets/cores/novas/20261203_155247.jpg",
+    "variants": [
+      {
+        "name": "C1",
+        "image": "assets/cores/novas/20261203_155247.jpg",
+        "color": "#8a6844",
+        "visible": true
+      }
+    ],
+    "photos": [
+      "assets/cores/novas/20261203_155247.jpg",
+      "assets/cores/novas/20261203_155256.jpg",
+      "assets/cores/novas/20261203_155258.jpg",
+      "assets/cores/novas/20261203_155301.jpg"
+    ]
+  },
+  {
+    "id": "NOVAN155317",
+    "category": "A classificar",
+    "group": "A classificar",
+    "line": "A classificar",
+    "code": "N155317",
+    "name": "",
+    "title": "Sem nome",
+    "subtitle": "",
+    "description": "",
+    "price": 0,
+    "note": "",
+    "published": false,
+    "horizontal": null,
+    "bridge": null,
+    "temple": null,
+    "image": "assets/cores/novas/20261203_155317.jpg",
+    "variants": [
+      {
+        "name": "C1",
+        "image": "assets/cores/novas/20261203_155317.jpg",
+        "color": "#8a6844",
+        "visible": true
+      }
+    ],
+    "photos": [
+      "assets/cores/novas/20261203_155317.jpg",
+      "assets/cores/novas/20261203_155310.jpg",
+      "assets/cores/novas/20261203_155319.jpg",
+      "assets/cores/novas/20261203_155322.jpg",
+      "assets/cores/novas/20261203_155327.jpg"
+    ]
+  },
+  {
+    "id": "NOVAN155349",
+    "category": "A classificar",
+    "group": "A classificar",
+    "line": "A classificar",
+    "code": "N155349",
+    "name": "",
+    "title": "Sem nome",
+    "subtitle": "",
+    "description": "",
+    "price": 0,
+    "note": "",
+    "published": false,
+    "horizontal": null,
+    "bridge": null,
+    "temple": null,
+    "image": "assets/cores/novas/20261203_155349.jpg",
+    "variants": [
+      {
+        "name": "C1",
+        "image": "assets/cores/novas/20261203_155349.jpg",
+        "color": "#8a6844",
+        "visible": true
+      }
+    ],
+    "photos": [
+      "assets/cores/novas/20261203_155349.jpg",
+      "assets/cores/novas/20261203_155343.jpg",
+      "assets/cores/novas/20261203_155352.jpg",
+      "assets/cores/novas/20261203_155356.jpg"
+    ]
+  },
+  {
+    "id": "NOVAN155406",
+    "category": "A classificar",
+    "group": "A classificar",
+    "line": "A classificar",
+    "code": "N155406",
+    "name": "",
+    "title": "Sem nome",
+    "subtitle": "",
+    "description": "",
+    "price": 0,
+    "note": "",
+    "published": false,
+    "horizontal": null,
+    "bridge": null,
+    "temple": null,
+    "image": "assets/cores/novas/20261203_155406.jpg",
+    "variants": [
+      {
+        "name": "C1",
+        "image": "assets/cores/novas/20261203_155406.jpg",
+        "color": "#8a6844",
+        "visible": true
+      }
+    ],
+    "photos": [
+      "assets/cores/novas/20261203_155406.jpg",
+      "assets/cores/novas/20261203_155410.jpg",
+      "assets/cores/novas/20261203_155412.jpg",
+      "assets/cores/novas/20261203_155416.jpg"
+    ]
+  },
+  {
+    "id": "NOVAN155437",
+    "category": "A classificar",
+    "group": "A classificar",
+    "line": "A classificar",
+    "code": "N155437",
+    "name": "",
+    "title": "Sem nome",
+    "subtitle": "",
+    "description": "",
+    "price": 0,
+    "note": "",
+    "published": false,
+    "horizontal": null,
+    "bridge": null,
+    "temple": null,
+    "image": "assets/cores/novas/20261203_155437.jpg",
+    "variants": [
+      {
+        "name": "C1",
+        "image": "assets/cores/novas/20261203_155437.jpg",
+        "color": "#8a6844",
+        "visible": true
+      }
+    ],
+    "photos": [
+      "assets/cores/novas/20261203_155437.jpg",
+      "assets/cores/novas/20261203_155432.jpg",
+      "assets/cores/novas/20261203_155439.jpg",
+      "assets/cores/novas/20261203_155443.jpg"
+    ]
+  },
+  {
+    "id": "NOVAN155457",
+    "category": "A classificar",
+    "group": "A classificar",
+    "line": "A classificar",
+    "code": "N155457",
+    "name": "",
+    "title": "Sem nome",
+    "subtitle": "",
+    "description": "",
+    "price": 0,
+    "note": "",
+    "published": false,
+    "horizontal": null,
+    "bridge": null,
+    "temple": null,
+    "image": "assets/cores/novas/20261203_155457.jpg",
+    "variants": [
+      {
+        "name": "C1",
+        "image": "assets/cores/novas/20261203_155457.jpg",
+        "color": "#8a6844",
+        "visible": true
+      }
+    ],
+    "photos": [
+      "assets/cores/novas/20261203_155457.jpg",
+      "assets/cores/novas/20261203_155452.jpg",
+      "assets/cores/novas/20261203_155500.jpg",
+      "assets/cores/novas/20261203_155506.jpg"
+    ]
+  },
+  {
+    "id": "NOVAN155528",
+    "category": "A classificar",
+    "group": "A classificar",
+    "line": "A classificar",
+    "code": "N155528",
+    "name": "",
+    "title": "Sem nome",
+    "subtitle": "",
+    "description": "",
+    "price": 0,
+    "note": "",
+    "published": false,
+    "horizontal": null,
+    "bridge": null,
+    "temple": null,
+    "image": "assets/cores/novas/20261203_155528.jpg",
+    "variants": [
+      {
+        "name": "C1",
+        "image": "assets/cores/novas/20261203_155528.jpg",
+        "color": "#8a6844",
+        "visible": true
+      }
+    ],
+    "photos": [
+      "assets/cores/novas/20261203_155528.jpg",
+      "assets/cores/novas/20261203_155522.jpg",
+      "assets/cores/novas/20261203_155530.jpg"
+    ]
   }
 ];
