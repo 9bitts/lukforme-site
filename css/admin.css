@@ -411,6 +411,8 @@
 }
 .admin-books button[aria-pressed="true"] { background: #1c1712; color: #fff; }
 .admin-cards-five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.admin-cards-five.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.admin-cards-five.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .admin-cards-five .admin-card { cursor: default; }
 .admin-cards-five .admin-card-value { font-size: 1.28rem; }
 .admin-table-plain th, .admin-table-plain td { text-align: left; white-space: nowrap; }

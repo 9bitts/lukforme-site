@@ -722,15 +722,76 @@ function financeView() {
   return { sales, payments, items, statement, stock: book.stock, tasks: book.tasks, months: book.months || ["tudo"] };
 }
 
-function financeSummary(rows) {
-  const sold = rows.sales.reduce((sum, item) => sum + Number(item.gross || 0), 0);
-  const received = rows.sales.reduce((sum, item) => sum + Number(item.received || 0), 0);
-  const open = rows.sales.filter((item) => item.status === "a-pagar").reduce((sum, item) => sum + Number(item.gross || 0), 0);
-  const spent = rows.payments.reduce((sum, item) => sum + Number(item.total || 0), 0);
-  return {
-    sold, received, open, spent,
-    result: received - spent
-  };
+function sumBy(list, pick) {
+  return list.reduce((sum, item) => sum + Number(pick(item) || 0), 0);
+}
+
+function financeCards(rows) {
+  if (financeBook === "vendas") {
+    const open = rows.sales.filter((item) => item.status === "a-pagar");
+    return [
+      [countLabel(rows.sales.length), "Vendas"],
+      [brl(sumBy(rows.sales, (item) => item.gross)), "Vendido"],
+      [brl(sumBy(rows.sales, (item) => item.received)), "Recebido"],
+      [brl(sumBy(open, (item) => item.gross)), "A receber"],
+      [brl(sumBy(rows.sales, (item) => item.fee)), "Taxa"]
+    ];
+  }
+  if (financeBook === "compras") {
+    const installment = rows.payments.filter((item) => item.installments);
+    const cash = rows.payments.filter((item) => !item.installments);
+    const categories = new Set(rows.payments.map((item) => item.category).filter(Boolean));
+    return [
+      [countLabel(rows.payments.length), "Compras"],
+      [brl(sumBy(rows.payments, (item) => item.total)), "Pago"],
+      [brl(sumBy(installment, (item) => item.total)), "Parcelado"],
+      [brl(sumBy(cash, (item) => item.total)), "À vista"],
+      [countLabel(categories.size), "Categorias"]
+    ];
+  }
+  if (financeBook === "itens") {
+    const categories = new Set(rows.items.map((item) => item.category).filter(Boolean));
+    return [
+      [countLabel(rows.items.length), "Itens"],
+      [brl(sumBy(rows.items, (item) => item.total)), "Total"],
+      [countLabel(sumBy(rows.items, (item) => item.quantity)), "Unidades"],
+      [countLabel(categories.size), "Categorias"],
+      [countLabel(rows.items.filter((item) => item.checked).length), "Conferidos"]
+    ];
+  }
+  if (financeBook === "extrato") {
+    const inbound = sumBy(rows.statement.filter((item) => item.direction === "Entrada"), (item) => item.amount);
+    const outbound = sumBy(rows.statement.filter((item) => item.direction !== "Entrada"), (item) => item.amount);
+    return [
+      [brl(inbound), "Entradas"],
+      [brl(outbound), "Saídas"],
+      [brl(inbound - outbound), "Saldo"],
+      [countLabel(rows.statement.length), "Lançamentos"]
+    ];
+  }
+  if (financeBook === "estoque") {
+    const dated = [...new Set(rows.stock.map((item) => item.snapshot).filter((value) => /^\d{4}-\d{2}-\d{2}$/.test(value)))].sort();
+    const snapshot = dated.length ? dated[dated.length - 1] : (rows.stock[0] && rows.stock[0].snapshot) || "";
+    const lines = (snapshot ? rows.stock.filter((item) => item.snapshot === snapshot) : rows.stock)
+      .filter((item) => !/^total$/i.test(item.item));
+    const pieces = sumBy(lines, (item) => item.quantity);
+    const grau = sumBy(lines.filter((item) => /grau/i.test(item.kind)), (item) => item.quantity);
+    const solar = sumBy(lines.filter((item) => /solar/i.test(item.kind)), (item) => item.quantity);
+    const clip = sumBy(lines.filter((item) => /clip/i.test(item.kind)), (item) => item.quantity);
+    return [
+      [countLabel(pieces), "Peças"],
+      [countLabel(grau), "Grau"],
+      [countLabel(solar), "Solar"],
+      [countLabel(clip), "Clip-on"],
+      [countLabel(pieces - grau - solar - clip), "Outros"]
+    ];
+  }
+  const waiting = rows.tasks.filter((item) => !item.done).length;
+  return [
+    [countLabel(rows.tasks.length), "Pendências"],
+    [countLabel(waiting), "Em aberto"],
+    [countLabel(rows.tasks.length - waiting), "Resolvidas"]
+  ];
 }
 
 function showDay(value) {
@@ -774,7 +835,7 @@ async function reloadFinance(next) {
 function paintFinance() {
   const pageScroll = window.scrollY;
   const rows = financeView();
-  const summary = financeSummary(rows);
+  const totals = financeCards(rows);
   const shell = frame("Financeiro", "Vendas, compras e o que a planilha já tinha. A exportação sai em Excel.");
   const tools = el("div", "admin-tools");
   const month = document.createElement("select");
@@ -806,16 +867,10 @@ function paintFinance() {
   download.addEventListener("click", exportFinance);
   tools.append(month, books, download);
 
-  const cards = el("div", "admin-cards admin-cards-five");
-  [
-    [summary.sold, "Vendido"],
-    [summary.received, "Recebido"],
-    [summary.open, "A receber"],
-    [summary.spent, "Pago"],
-    [summary.result, "Resultado"]
-  ].forEach(([value, label]) => {
+  const cards = el("div", `admin-cards admin-cards-five cols-${totals.length}`);
+  totals.forEach(([value, label]) => {
     const card = el("div", "admin-card");
-    card.append(el("span", "admin-card-value", brl(value)), el("span", "admin-card-label", label));
+    card.append(el("span", "admin-card-value", value), el("span", "admin-card-label", label));
     cards.append(card);
   });
 
