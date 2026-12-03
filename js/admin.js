@@ -59,8 +59,8 @@ async function api(url, options) {
 function paintLogin(message) {
   const form = el("form", "admin-login");
   form.append(
-    el("h1", "", "Catálogo"),
-    el("p", "", "Entre para editar as armações. O que você salvar vai para a loja e para o Google Shopping."),
+    el("h1", "", "Luk for Me"),
+    el("p", "", "Entre para ver o painel e editar as armações."),
     el("p", "admin-status", message || "")
   );
   const field = el("div", "admin-field");
