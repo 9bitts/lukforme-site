@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
   <link rel="preload" as="image" href="assets/editorial/hero-vitrine.jpg">
-  <link rel="stylesheet" href="css/styles.css?v=22">
+  <link rel="stylesheet" href="css/styles.css?v=24">
 </head>
 <body>
   <a class="skip" href="#conteudo">Ir para o conteúdo</a>
@@ -109,6 +109,47 @@
         <figure>
           <img src="assets/editorial/bustos-empilhados.jpg" alt="Três armações na vitrine: metal dourado, lente rosa e acetato tartaruga">
         </figure>
+      </div>
+    </section>
+
+    <section class="section" id="novidades">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <p class="kicker">Novidades</p>
+            <h2>Peças novas, de perto.</h2>
+          </div>
+          <p>Armações e acessórios para ver de perto. Uma foto ou um vídeo de cada vez. O modelo você escolhe no WhatsApp.</p>
+        </div>
+        <div class="viewer">
+          <div class="viewer-stage">
+            <button class="photo-nav prev" type="button" data-prev aria-label="Anterior"></button>
+            <figure>
+              <img data-main src="assets/novidades/expositor-colorido.jpg" alt="Expositor com armações coloridas: rosa, azul com amarelo, pretas e aviador">
+              <video data-player controls playsinline preload="none" hidden></video>
+              <figcaption>
+                <span data-caption>Expositor com armações coloridas: rosa, azul com amarelo, pretas e aviador</span>
+                <span data-count>1 de 13</span>
+              </figcaption>
+            </figure>
+            <button class="photo-nav next" type="button" data-next aria-label="Próxima"></button>
+          </div>
+          <div class="thumbs">
+            <button class="shot" type="button" aria-current="true"><img src="assets/novidades/expositor-colorido.jpg" alt="Expositor com armações coloridas: rosa, azul com amarelo, pretas e aviador" decoding="async"></button>
+            <button class="shot" type="button"><img src="assets/novidades/bandeja-rosa.jpg" alt="Bandeja rosa com armações de acetato, na mesa de acessórios" loading="lazy" decoding="async"></button>
+            <button class="shot" type="button"><img src="assets/novidades/gaveteiro.jpg" alt="Gaveteiro branco com o mostruário de armações aberto" loading="lazy" decoding="async"></button>
+            <button class="shot" type="button"><img src="assets/novidades/triangulo-caili.jpg" alt="Óculos triangulares Caili sobre a bandeja, com cordões ao lado" loading="lazy" decoding="async"></button>
+            <button class="shot" type="button"><img src="assets/novidades/hex-vermelho.jpg" alt="Óculos hexagonal de lente vermelha num busto preto" loading="lazy" decoding="async"></button>
+            <button class="shot" type="button"><img src="assets/novidades/hex-degrade.jpg" alt="Óculos hexagonal dourado, com lente em degradê, no espelho" loading="lazy" decoding="async"></button>
+            <button class="shot" type="button"><img src="assets/novidades/solar-sem-aro.jpg" alt="Óculos de sol sem aro, de lente escura, num busto preto" loading="lazy" decoding="async"></button>
+            <button class="shot" type="button"><img src="assets/novidades/geometrico-nicho.jpg" alt="Armação geométrica preta e óculos marrom no nicho de madeira" loading="lazy" decoding="async"></button>
+            <button class="shot" type="button"><img src="assets/novidades/gatinho-nicho.jpg" alt="Óculos gatinho tartaruga e roxo no nicho de madeira" loading="lazy" decoding="async"></button>
+            <button class="shot" type="button"><img src="assets/novidades/caixa-caili.jpg" alt="Óculos tartaruga Caili na frente da caixa da marca" loading="lazy" decoding="async"></button>
+            <button class="shot" type="button"><img src="assets/novidades/cordoes.jpg" alt="Cesta de cordões e correntes para óculos" loading="lazy" decoding="async"></button>
+            <button class="shot" type="button" data-video="assets/novidades/video-esporte.mp4"><img src="assets/novidades/video-esporte.jpg" alt="Vídeo dos óculos esportivos no suporte de madeira" loading="lazy" decoding="async"></button>
+            <button class="shot" type="button" data-video="assets/novidades/video-corredor.mp4"><img src="assets/novidades/video-corredor.jpg" alt="Vídeo do corredor, com as prateleiras e os óculos esportivos" loading="lazy" decoding="async"></button>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -383,6 +424,60 @@
     </div>
   </dialog>
 
+  <script>
+    const novidades = document.querySelector("#novidades");
+    if (novidades) {
+      const shots = [...novidades.querySelectorAll(".shot")];
+      const stage = novidades.querySelector(".viewer-stage");
+      const main = novidades.querySelector("[data-main]");
+      const player = novidades.querySelector("[data-player]");
+      const caption = novidades.querySelector("[data-caption]");
+      const count = novidades.querySelector("[data-count]");
+      let index = 0;
+
+      function show(next) {
+        if (!shots.length) return;
+        index = (next + shots.length) % shots.length;
+        const thumb = shots[index];
+        const img = thumb.querySelector("img");
+        caption.textContent = img.alt;
+        count.textContent = (index + 1) + " de " + shots.length;
+        player.pause();
+        if (thumb.dataset.video) {
+          main.hidden = true;
+          player.hidden = false;
+          stage.classList.add("is-video");
+          if (player.dataset.src !== thumb.dataset.video) {
+            player.dataset.src = thumb.dataset.video;
+            player.poster = img.currentSrc || img.src;
+            player.src = thumb.dataset.video;
+          }
+        } else {
+          player.removeAttribute("src");
+          delete player.dataset.src;
+          player.hidden = true;
+          main.hidden = false;
+          stage.classList.remove("is-video");
+          main.src = img.currentSrc || img.src;
+          main.alt = img.alt;
+        }
+        shots.forEach((shot) => shot.removeAttribute("aria-current"));
+        thumb.setAttribute("aria-current", "true");
+        const rail = thumb.parentElement;
+        const delta = thumb.getBoundingClientRect().left - rail.getBoundingClientRect().left;
+        rail.scrollTo({
+          left: rail.scrollLeft + delta - (rail.clientWidth - thumb.offsetWidth) / 2,
+          behavior: "smooth"
+        });
+      }
+
+      shots.forEach((shot) => {
+        shot.addEventListener("click", () => show(shots.indexOf(shot)));
+      });
+      novidades.querySelector("[data-prev]").addEventListener("click", () => show(index - 1));
+      novidades.querySelector("[data-next]").addEventListener("click", () => show(index + 1));
+    }
+  </script>
   <script src="js/catalog-data.js?v=9" defer></script>
   <script src="js/site.js?v=13" defer></script>
 </body>
