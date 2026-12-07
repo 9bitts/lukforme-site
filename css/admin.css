@@ -93,7 +93,7 @@
   box-shadow: var(--lift);
   transition: border-color 0.2s;
 }
-.admin-card:hover { border-color: var(--accent); }
+.admin-card:hover, .admin-card.is-on { border-color: var(--accent); }
 .admin-card-split button:hover { background: #fbf8f4; }
 .admin-card-value {
   font-family: var(--display);
@@ -493,10 +493,77 @@
 .admin-choice input { margin-top: 0.45rem; }
 .admin-order { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; margin-bottom: 0.55rem; }
 .admin-order select, .admin-order input { flex: 1 1 180px; }
+.admin-funnel { display: flex; flex-direction: column; gap: 0.4rem; }
+.admin-funnel-step {
+  display: grid;
+  grid-template-columns: 2.2rem minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--border);
+  background: #fff;
+  border-radius: 16px;
+  padding: 0.7rem 0.85rem;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.admin-funnel-step:hover, .admin-funnel-step.is-on { border-color: var(--accent); }
+.admin-funnel-step.is-on { box-shadow: inset 3px 0 0 var(--accent); }
+.admin-funnel-index { font-family: var(--display); color: var(--text-dimmer); }
+.admin-funnel-phase {
+  display: block;
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-dimmer);
+  font-weight: 600;
+}
+.admin-funnel-step strong {
+  display: block;
+  font-family: var(--display);
+  font-size: 1.05rem;
+  letter-spacing: -0.03em;
+}
+.admin-funnel-track {
+  display: block;
+  height: 6px;
+  margin-top: 0.45rem;
+  border-radius: 999px;
+  background: var(--bg-alt);
+  overflow: hidden;
+}
+.admin-funnel-track span { display: block; height: 100%; background: #1c1712; border-radius: inherit; }
+.admin-funnel-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.15rem;
+  min-width: 6.2rem;
+}
+.admin-funnel-count {
+  font-family: var(--display);
+  font-size: 1.35rem;
+  letter-spacing: -0.04em;
+  line-height: 1;
+}
+.admin-funnel-rate { color: var(--text-dim); font-size: 0.75rem; }
+.admin-funnel-detail { display: grid; grid-template-columns: 1fr 1fr; gap: 0.85rem; margin: 0 0 0.9rem; }
+.admin-funnel-detail h3 {
+  margin: 0;
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-dimmer);
+}
+.admin-funnel-detail p { margin: 0.3rem 0 0; }
 .admin-finance-form { margin-top: 1.2rem; padding-top: 0.4rem; border-top: 1px solid var(--border); }
 .admin-finance-form h2 { margin-top: 0.6rem; }
 @media (max-width: 860px) {
-  .admin-layout, .admin-grid, .admin-split { grid-template-columns: 1fr; }
+  .admin-layout, .admin-grid, .admin-split, .admin-funnel-detail { grid-template-columns: 1fr; }
+  .admin-funnel-step { grid-template-columns: 1.6rem minmax(0, 1fr); }
+  .admin-funnel-side { grid-column: 2; flex-direction: row; align-items: baseline; justify-content: space-between; min-width: 0; }
   .admin-cards, .admin-cards-five { grid-template-columns: 1fr 1fr; }
   .admin-field.span-2 { grid-column: auto; }
   .admin-list { max-height: none; }

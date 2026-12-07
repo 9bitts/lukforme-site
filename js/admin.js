@@ -7,14 +7,114 @@ const MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "jul
 const COPY = {
   painel: ["Painel", "Modelos, pedidos e o que ainda falta preencher."],
   catalogo: ["Catálogo", "Um salvamento atualiza a loja e o Google Shopping."],
+  funil: ["Funil", "Da escolha do modelo até a entrega. Os números começam no pagamento."],
   financeiro: ["Financeiro", "Recebido menos pago é o resultado. O extrato confere o banco."],
   pedidos: ["Pedidos", "Pagamentos feitos na loja."],
   loja: ["Loja", "Campanha, destaques, coleções e o WhatsApp."]
 };
 
+const FUNNEL_STEPS = [
+  {
+    id: "vitrine",
+    phase: "Loja",
+    title: "Vitrine e ficha",
+    now: "A ficha coloca no carrinho ou segue para o checkout. Em falta, o aviso continua no WhatsApp.",
+    next: "A pessoa escolhe a cor e vê o preço antes de pagar."
+  },
+  {
+    id: "conta",
+    phase: "Conta",
+    title: "Cadastro",
+    bucket: "conta",
+    now: "Nome, WhatsApp, e-mail e CPF entram no checkout. A senha pode ficar para a confirmação.",
+    next: "Quem volta entra com o e-mail e vê os pedidos."
+  },
+  {
+    id: "carrinho",
+    phase: "Carrinho",
+    title: "Carrinho",
+    bucket: "carrinho",
+    now: "Armações e acessórios ficam no mesmo pedido. Lente de contato é outro pedido. A lente de grau fica fora do total.",
+    next: "O carrinho acompanha o navegador e a conta."
+  },
+  {
+    id: "entrega",
+    phase: "Checkout",
+    title: "Entrega",
+    bucket: "entrega",
+    now: "Retirada na loja ou entrega. Abaixo de R$ 800 a entrega é R$ 28. A partir daí, grátis, só sobre o que está sendo pago agora.",
+    next: "O endereço fica no pedido e na conta."
+  },
+  {
+    id: "checkout",
+    phase: "Pagamento",
+    title: "Checkout aberto",
+    bucket: "checkout",
+    now: "O link da InfinitePay abre depois dos dados e da entrega. Vale 7 dias. O pedido guarda quem comprou.",
+    next: "O link só abre depois dos dados e da entrega. O pedido guarda quem comprou."
+  },
+  {
+    id: "pago",
+    phase: "Pagamento",
+    title: "Pagamento confirmado",
+    bucket: "pago",
+    now: "Pix ou cartão. A página Pedido confirma e pede a receita no WhatsApp. A lente não está inclusa.",
+    next: "A confirmação mostra o que foi pago, o que falta e o número do pedido na conta."
+  },
+  {
+    id: "receita",
+    phase: "Depois do pagamento",
+    title: "Receita",
+    bucket: "receita",
+    now: "A receita só chega se a pessoa escrever no WhatsApp. O pedido não registra isso.",
+    next: "Na armação de grau, a pessoa envia a receita e uma foto de frente, agora ou depois. Solar e acessório pulam esta etapa."
+  },
+  {
+    id: "lente",
+    phase: "Depois do pagamento",
+    title: "Lente",
+    bucket: "lente",
+    now: "O orçamento da lente acontece fora do site.",
+    next: "A loja informa o valor e a pessoa paga só a lente. Quem não quiser lente segue com a armação."
+  },
+  {
+    id: "producao",
+    phase: "Depois do pagamento",
+    title: "Laboratório",
+    bucket: "producao",
+    now: "A montagem não aparece no pedido do site.",
+    next: "Armação e lente em produção, com o prazo visível para a pessoa e para a loja."
+  },
+  {
+    id: "envio",
+    phase: "Depois do pagamento",
+    title: "Envio ou retirada",
+    bucket: "envio",
+    now: "Não há rastreio nem aviso de que ficou pronto.",
+    next: "Postado, com o código de rastreio, ou pronto para retirar na loja."
+  },
+  {
+    id: "entregue",
+    phase: "Depois do pagamento",
+    title: "Entregue",
+    bucket: "entregue",
+    now: "A garantia está no site, sem ligação com o pedido.",
+    next: "Entregue encerra a compra. O prazo de garantia começa nessa data."
+  },
+  {
+    id: "caixa",
+    phase: "Caixa",
+    title: "Lançado no caixa",
+    bucket: "caixa",
+    now: "Alguém transforma o pagamento em venda. Só então o cliente entra no financeiro.",
+    next: "Pagamento confirmado já nasce como venda, com o nome de quem comprou."
+  }
+];
+
 let products = [];
 let finance = null;
 let orders = [];
+let shopStats = { accounts: [], carts: [] };
 let settings = null;
 let settingsDraft = null;
 let draft = null;
@@ -31,6 +131,9 @@ let financeLens = "";
 let financeStatus = "";
 let customerKey = "";
 let orderFocus = "";
+let funnelStep = "pago";
+let funnelMonth = "tudo";
+let funnelPicked = false;
 let view = "painel";
 let ready = false;
 let paintedToken = "";
@@ -308,6 +411,12 @@ function buildHash() {
   if (view === "pedidos") {
     return `#pedidos${orderFocus ? `/${encodePart(orderFocus)}` : ""}`;
   }
+  if (view === "funil") {
+    const params = new URLSearchParams();
+    if (funnelMonth && funnelMonth !== "tudo") params.set("mes", funnelMonth);
+    const extra = params.toString();
+    return `#funil/${encodePart(funnelStep || "pago")}${extra ? `?${extra}` : ""}`;
+  }
   if (view === "loja") return "#loja";
   return "#painel";
 }
@@ -329,7 +438,7 @@ function onRoute() {
 
 function applyHash() {
   const { parts, params } = readHash();
-  const area = ["painel", "catalogo", "pedidos", "financeiro", "loja"].includes(parts[0]) ? parts[0] : "painel";
+  const area = ["painel", "catalogo", "funil", "pedidos", "financeiro", "loja"].includes(parts[0]) ? parts[0] : "painel";
   view = area;
   if (area === "catalogo") {
     lens = params.get("lente") || "";
@@ -360,6 +469,13 @@ function applyHash() {
     financeDraft = null;
   }
   if (area === "pedidos") orderFocus = parts[1] || "";
+  if (area === "funil") {
+    const asked = parts[1] || "";
+    const known = FUNNEL_STEPS.some((step) => step.id === asked) || asked === "aberto" || asked === "sem-venda";
+    funnelStep = known ? asked : defaultFunnelStep();
+    if (known) funnelPicked = true;
+    funnelMonth = params.get("mes") || "tudo";
+  }
   editorStamp = "";
   financeStamp = "";
 }
@@ -462,6 +578,7 @@ function ensureShell() {
   [
     ["painel", "Painel"],
     ["catalogo", "Catálogo"],
+    ["funil", "Funil"],
     ["pedidos", "Pedidos"],
     ["financeiro", "Financeiro"],
     ["loja", "Loja"]
@@ -470,6 +587,18 @@ function ensureShell() {
     button.type = "button";
     button.dataset.view = key;
     button.addEventListener("click", () => {
+      if (key === "funil") {
+        if (view !== "funil" && !funnelPicked) funnelStep = defaultFunnelStep();
+        draft = null;
+        status = "";
+        financeDraft = null;
+        customerKey = "";
+        orderFocus = "";
+        view = "funil";
+        writeHash(false);
+        paint(true);
+        return;
+      }
       view = key;
       if (key !== "catalogo") {
         draft = null;
@@ -528,12 +657,14 @@ function paint(force) {
     if (view === "painel") renderHome(main);
     else if (view === "catalogo") renderCatalog(main);
     else if (view === "financeiro") renderFinance(main);
+    else if (view === "funil") renderFunnel(main);
     else if (view === "pedidos") renderOrders(main);
     else renderStore(main);
     return;
   }
   if (view === "catalogo") refreshCatalog();
   else if (view === "financeiro") refreshFinance();
+  else if (view === "funil") refreshFunnel();
   else if (view === "pedidos") refreshOrders();
 }
 
@@ -682,8 +813,26 @@ function ordersTeaser() {
   const all = el("button", "linkish", "Ver pedidos");
   all.type = "button";
   all.addEventListener("click", () => openOrder(""));
-  section.append(row, all);
+  const funnel = el("button", "linkish", "Ver funil");
+  funnel.type = "button";
+  funnel.addEventListener("click", () => openFunnel(defaultFunnelStep()));
+  section.append(row, all, funnel);
   return section;
+}
+
+function defaultFunnelStep() {
+  const sets = funnelSets();
+  if (sets.aberto.length && !sets.pago.length) return "aberto";
+  if (sets["sem-venda"].length) return "sem-venda";
+  return sets.pago.length ? "pago" : "checkout";
+}
+
+function openFunnel(step) {
+  view = "funil";
+  funnelStep = step || "pago";
+  funnelPicked = true;
+  writeHash(false);
+  paint(true);
 }
 
 function openOrder(nsu) {
@@ -2594,6 +2743,286 @@ async function exportFinance() {
   }
 }
 
+function inFunnelMonth(iso) {
+  return funnelMonth === "tudo" || String(iso || "").slice(0, 7) === funnelMonth;
+}
+
+function funnelOrders() {
+  return orders.filter((order) => inFunnelMonth(order.createdAt));
+}
+
+function funnelSets() {
+  const list = funnelOrders();
+  const pago = list.filter((order) => order.paid);
+  const at = (...stages) => list.filter((order) => stages.includes(order.stage));
+  return {
+    checkout: list,
+    aberto: list.filter((order) => !order.paid),
+    pago,
+    caixa: pago.filter((order) => saleForOrder(order.orderNsu)),
+    "sem-venda": pago.filter((order) => !saleForOrder(order.orderNsu)),
+    conta: (shopStats.accounts || []).filter((item) => inFunnelMonth(item.createdAt)),
+    carrinho: (shopStats.carts || []).filter((item) => inFunnelMonth(item.updatedAt)),
+    entrega: list.filter((order) => order.deliveryMode),
+    receita: at("receita", "receita-ok"),
+    lente: at("lente", "lente-paga", "sem-lente"),
+    producao: at("laboratorio"),
+    envio: at("envio", "retirada"),
+    entregue: at("entregue")
+  };
+}
+
+function funnelMoney(list) {
+  return list.reduce((sum, order) => sum + (Number(order.cents) || 0), 0) / 100;
+}
+
+function funnelShare(part, total) {
+  if (!total) return "";
+  return `${Math.round((part / total) * 100)}%`;
+}
+
+function funnelJourneyId() {
+  if (funnelStep === "aberto") return "checkout";
+  if (funnelStep === "sem-venda") return "caixa";
+  return funnelStep;
+}
+
+function funnelListKey() {
+  if (funnelStep === "aberto" || funnelStep === "sem-venda") return funnelStep;
+  const step = FUNNEL_STEPS.find((item) => item.id === funnelStep);
+  return step && step.bucket ? step.bucket : "";
+}
+
+function renderFunnel(main) {
+  const tools = el("div", "admin-tools");
+  const month = document.createElement("select");
+  month.dataset.funnelMonth = "true";
+  month.setAttribute("aria-label", "Período");
+  month.addEventListener("change", () => {
+    funnelMonth = month.value;
+    writeHash(false);
+    refreshFunnel();
+  });
+  tools.append(month, el("p", "admin-meta", ""));
+  const body = el("div");
+  body.dataset.funnelBody = "true";
+  main.append(tools, body);
+  refreshFunnel();
+}
+
+function refreshFunnel() {
+  const body = document.querySelector("[data-funnel-body]");
+  const month = document.querySelector("[data-funnel-month]");
+  if (!body || !month) {
+    paint(true);
+    return;
+  }
+  const stamps = [
+    ...orders.map((order) => order.createdAt),
+    ...(shopStats.accounts || []).map((item) => item.createdAt),
+    ...(shopStats.carts || []).map((item) => item.updatedAt)
+  ];
+  const months = [...new Set(stamps.map((value) => String(value || "").slice(0, 7)).filter((value) => /^\d{4}-\d{2}$/.test(value)))].sort().reverse();
+  const values = ["tudo", ...months];
+  if (!values.includes(funnelMonth)) funnelMonth = "tudo";
+  const signature = values.join("|");
+  if (month.dataset.signature !== signature) {
+    month.dataset.signature = signature;
+    month.replaceChildren();
+    values.forEach((value) => month.append(new Option(monthLabel(value), value)));
+  }
+  if (month.value !== funnelMonth) month.value = funnelMonth;
+
+  const sets = funnelSets();
+  const meta = month.parentElement && month.parentElement.querySelector(".admin-meta");
+  if (meta) {
+    const paidRate = funnelShare(sets.pago.length, sets.checkout.length);
+    const bookedRate = funnelShare(sets.caixa.length, sets.pago.length);
+    meta.textContent = sets.checkout.length
+      ? `${countLabel(sets.checkout.length)} checkouts · ${countLabel(sets.pago.length)} pagos${paidRate ? ` (${paidRate})` : ""} · ${countLabel(sets.caixa.length)} no caixa${bookedRate ? ` (${bookedRate} dos pagos)` : ""}`
+      : "Nenhum checkout do site neste período.";
+  }
+
+  body.replaceChildren();
+  const cards = el("div", "admin-cards");
+  [
+    ["checkout", sets.checkout.length, "Checkout aberto"],
+    ["aberto", sets.aberto.length, "Sem pagamento"],
+    ["pago", sets.pago.length, "Pagos"],
+    ["caixa", sets.caixa.length, "No caixa"]
+  ].forEach(([key, value, label]) => {
+    const card = statCard(value, label, () => openFunnel(key));
+    if (funnelStep === key) card.classList.add("is-on");
+    cards.append(card);
+  });
+  body.append(cards);
+  if (sets["sem-venda"].length) {
+    const leak = el("button", "linkish", `${countLabel(sets["sem-venda"].length)} pagos ainda sem venda`);
+    leak.type = "button";
+    leak.addEventListener("click", () => openFunnel("sem-venda"));
+    body.append(leak);
+  }
+
+  const journey = el("section", "admin-section");
+  journey.append(el("h2", "", "Jornada da compra"), el("p", "", "Cada etapa é uma tela da pessoa. O número só existe quando o site já registra essa etapa."));
+  const list = el("div", "admin-funnel");
+  const base = Math.max(1, ...Object.values(sets).map((entry) => entry.length));
+  FUNNEL_STEPS.forEach((step, index) => {
+    const button = el("button", "admin-funnel-step");
+    button.type = "button";
+    const current = step.id === funnelJourneyId();
+    button.classList.toggle("is-on", current);
+    button.setAttribute("aria-pressed", String(current));
+    button.append(el("span", "admin-funnel-index", String(index + 1).padStart(2, "0")));
+    const copy = el("span", "admin-funnel-copy");
+    copy.append(el("span", "admin-funnel-phase", step.phase), el("strong", "", step.title));
+    if (step.bucket && sets[step.bucket].length && base) {
+      const count = sets[step.bucket].length;
+      const track = el("span", "admin-funnel-track");
+      const bar = el("span", "");
+      bar.style.width = `${Math.min(100, Math.max(8, Math.round((count / base) * 100)))}%`;
+      track.append(bar);
+      copy.append(track);
+    }
+    button.append(copy);
+    const side = el("span", "admin-funnel-side");
+    const measured = step.id === "vitrine" ? "admin-badge" : step.bucket ? "admin-badge" : "admin-badge is-weak";
+    side.append(el("span", measured, step.bucket || step.id === "vitrine" ? "No ar" : "Ainda não"));
+    if (step.bucket) {
+      side.append(el("span", "admin-funnel-count", countLabel(sets[step.bucket].length)));
+      const rate = step.bucket === "checkout"
+        ? brl(funnelMoney(sets.checkout))
+        : step.bucket === "pago"
+          ? (funnelShare(sets.pago.length, sets.checkout.length) || "—")
+          : step.bucket === "caixa"
+            ? (funnelShare(sets.caixa.length, sets.pago.length) ? `${funnelShare(sets.caixa.length, sets.pago.length)} dos pagos` : "—")
+            : "";
+      if (rate) side.append(el("span", "admin-funnel-rate", rate));
+    } else if (step.id === "vitrine") {
+      side.append(el("span", "admin-funnel-rate", "sem contagem"));
+    }
+    button.append(side);
+    button.addEventListener("click", () => openFunnel(step.id));
+    list.append(button);
+  });
+  journey.append(list);
+  body.append(journey, funnelDetail(sets));
+}
+
+function funnelDetail(sets) {
+  const section = el("section", "admin-section");
+  const step = FUNNEL_STEPS.find((item) => item.id === funnelJourneyId()) || FUNNEL_STEPS.find((item) => item.id === "pago");
+  const title = funnelStep === "aberto" ? "Sem pagamento" : funnelStep === "sem-venda" ? "Pago e fora do caixa" : step.title;
+  const today = funnelStep === "aberto"
+    ? "O link foi criado e o pagamento ainda não entrou. Nos pedidos novos, o nome e o WhatsApp já estão no funil."
+    : funnelStep === "sem-venda"
+      ? "O pagamento foi confirmado e ainda não virou venda. O cliente não aparece no financeiro."
+      : step.now;
+  const upcoming = funnelStep === "aberto"
+    ? "O checkout pede o contato antes do link. Quem não paga continua no funil, com WhatsApp para um retorno."
+    : funnelStep === "sem-venda"
+      ? "Pagamento confirmado já entra como venda, com o nome de quem comprou."
+      : step.next;
+  section.append(el("h2", "", title));
+  const columns = el("div", "admin-funnel-detail");
+  const todayBox = el("div");
+  todayBox.append(el("h3", "", "Hoje"), el("p", "", today));
+  const nextBox = el("div");
+  nextBox.append(el("h3", "", "Na experiência"), el("p", "", upcoming));
+  columns.append(todayBox, nextBox);
+  section.append(columns);
+
+  const key = funnelListKey();
+  if (!key) return section;
+  const records = sets[key] || [];
+  if (key === "conta") {
+    section.append(el("p", "", records.length ? countLabel(records.length) : "Nenhuma conta neste período."));
+    if (!records.length) return section;
+    section.append(financeTable(["Nome", "E-mail", "WhatsApp", "Desde"], records, (account) => {
+      const tr = document.createElement("tr");
+      tr.append(cellText(account.name), cellText(account.email), cellText(account.whatsapp), cellText(showDay(String(account.createdAt || "").slice(0, 10))));
+      return tr;
+    }));
+    return section;
+  }
+  if (key === "carrinho") {
+    section.append(el("p", "", records.length ? countLabel(records.length) : "Nenhum carrinho com peça neste período."));
+    if (!records.length) return section;
+    section.append(financeTable(["Peças", "E-mail", "Atualizado"], records, (cart) => {
+      const tr = document.createElement("tr");
+      tr.append(cellText(countLabel(cart.pieces)), cellText(cart.email), cellText(showDay(String(cart.updatedAt || "").slice(0, 10))));
+      return tr;
+    }));
+    return section;
+  }
+  section.append(el("p", "", records.length ? `${countLabel(records.length)} · ${brl(funnelMoney(records))}` : "Nenhum pedido nesta etapa."));
+  if (!records.length) return section;
+  section.append(financeTable(["Data", "Peça", "Cor", "Valor", "Pagamento", "Caixa"], records, (order) => {
+    const tr = document.createElement("tr");
+    const sale = saleForOrder(order.orderNsu);
+    tr.append(
+      cellText(showDay(String(order.paidAt || order.createdAt || "").slice(0, 10))),
+      cellText(order.code),
+      cellText(order.color),
+      cellMoney((Number(order.cents) || 0) / 100),
+      cellText(order.paid ? (order.method === "pix" ? "Pix" : order.method === "credit_card" ? "Cartão" : "Pago") : "Em aberto"),
+      cellText(sale ? "Lançada" : "—")
+    );
+    tr.addEventListener("click", () => openOrder(order.orderNsu));
+    return tr;
+  }));
+  return section;
+}
+
+function stageForm(order) {
+  const form = el("form");
+  const select = document.createElement("select");
+  [
+    ["aberto", "Em aberto"],
+    ["pago", "Pago"],
+    ["receita", "Aguardando receita"],
+    ["receita-ok", "Receita recebida"],
+    ["lente", "Lente orçada"],
+    ["lente-paga", "Lente paga"],
+    ["sem-lente", "Sem lente"],
+    ["laboratorio", "No laboratório"],
+    ["envio", "Enviado"],
+    ["retirada", "Pronto para retirar"],
+    ["entregue", "Entregue"]
+  ].forEach(([value, label]) => select.append(new Option(label, value)));
+  select.value = order.stage || (order.paid ? "pago" : "aberto");
+  const lens = document.createElement("input");
+  lens.type = "number";
+  lens.min = "0";
+  lens.step = "0.01";
+  lens.placeholder = "Valor da lente";
+  lens.value = order.lensCents ? (order.lensCents / 100).toFixed(2) : "";
+  const button = el("button", "btn btn-dark", "Atualizar etapa");
+  button.type = "submit";
+  const message = el("p", "admin-status", "");
+  const row = el("div", "admin-order");
+  row.append(select, lens, button);
+  form.append(el("p", "", "Etapa do pedido. Na lente orçada, informe o valor."), row, message);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    button.disabled = true;
+    message.textContent = "";
+    try {
+      const payload = await api("/api/admin/orders/stage", {
+        method: "POST",
+        body: JSON.stringify({ orderNsu: order.orderNsu, stage: select.value, lensCents: lens.value })
+      });
+      orders = payload.orders || orders;
+      shopStats = payload.shop || shopStats;
+      refreshOrders();
+    } catch (error) {
+      message.textContent = error.message;
+      button.disabled = false;
+    }
+  });
+  return form;
+}
+
 function renderOrders(main) {
   const tools = el("div", "admin-tools");
   const linked = orders.filter((order) => saleForOrder(order.orderNsu)).length;
@@ -2620,7 +3049,7 @@ function refreshOrders() {
     const tr = document.createElement("tr");
     if (order.orderNsu === orderFocus) tr.classList.add("admin-editing");
     const sale = saleForOrder(order.orderNsu);
-    tr.append(cellText(showDay(String(order.createdAt || "").slice(0, 10))), cellText(order.code), cellText(order.color), cellMoney((Number(order.cents) || 0) / 100), cellText(order.paid ? "Pago" : "Em aberto"), cellText(sale ? "Lançada" : "—"));
+    tr.append(cellText(showDay(String(order.createdAt || "").slice(0, 10))), cellText(order.code), cellText(order.color), cellMoney((Number(order.cents) || 0) / 100), cellText(order.stageLabel || (order.paid ? "Pago" : "Em aberto")), cellText(sale ? "Lançada" : "—"));
     tr.addEventListener("click", () => {
       orderFocus = order.orderNsu;
       writeHash(false);
@@ -2648,7 +3077,21 @@ function refreshOrders() {
   drawer.append(close, el("h2", "", order.code || "Pedido"), el("p", "admin-meta", order.orderNsu));
   drawer.append(el("p", "", `${showDay(String(order.createdAt || "").slice(0, 10))} · ${order.color || "sem cor"} · ${brl((Number(order.cents) || 0) / 100)}`));
   drawer.append(el("p", "", order.paid ? `Pago${order.method ? ` · ${order.method === "pix" ? "Pix" : "Cartão"}` : ""}` : "Ainda sem confirmação de pagamento."));
+  if (order.stageLabel) drawer.append(el("p", "", order.stageLabel));
+  if (order.customer) drawer.append(el("p", "", [order.customer.name, order.customer.whatsapp, order.customer.email].filter(Boolean).join(" · ")));
+  if (order.deliveryLine) drawer.append(el("p", "", order.deliveryLine));
+  (order.items || []).forEach((item) => {
+    const label = [item.qty > 1 ? `${item.qty}×` : "", item.brand, item.name, item.code, item.color].filter(Boolean).join(" ");
+    drawer.append(el("p", "", `${label}${item.lensLater ? " · lente a orçar" : ""} · ${brl(item.cents / 100)}`));
+  });
   if (order.description) drawer.append(el("p", "", order.description));
+  if (order.hasReceipt) {
+    const photo = el("a", "btn btn-line", "Receita");
+    photo.href = `/api/pedido/receita?orderNsu=${encodeURIComponent(order.orderNsu)}`;
+    photo.target = "_blank";
+    drawer.append(photo);
+  }
+  drawer.append(stageForm(order));
   if (order.receiptUrl) {
     const receipt = el("a", "btn btn-line", "Recibo");
     receipt.href = order.receiptUrl;
@@ -2868,6 +3311,7 @@ async function openPanel() {
   ]);
   finance = book;
   orders = orderBook.orders || [];
+  shopStats = orderBook.shop || { accounts: [], carts: [] };
   settings = storeSettings ? storeSettings.settings : null;
   settingsDraft = settings ? clone(settings) : null;
   ready = true;

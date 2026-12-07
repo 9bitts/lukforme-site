@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Carrinho · Luk for Me</title>
+  <meta name="description" content="Carrinho da Luk for Me.">
+  <meta name="theme-color" content="#f6f3ee">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css?v=16">
+</head>
+<body>
+  <a class="skip" href="#conteudo">Ir para o conteúdo</a>
+  <p class="topbar" data-store-bar>Armação com preço · Lente sob receita · Frete grátis acima de R$ 800</p>
+  <header class="site-header">
+    <a class="logo" href="/" aria-label="Luk for Me, início">
+      <img src="assets/logo.png?v=2" alt="">
+    </a>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">
+      <span class="sr-only">Abrir menu</span>
+      <span class="burger"></span>
+    </button>
+    <nav id="site-nav" class="site-nav" aria-label="Seções">
+      <a href="/oculos-de-sol">Óculos de sol</a>
+      <a href="/oculos-de-grau">Óculos de grau</a>
+      <a href="/lentes-de-contato">Lentes de contato</a>
+      <a href="/acessorios">Acessórios</a>
+      <a href="/loja">Loja</a>
+      <a href="/garantia">Garantia</a>
+      <a class="nav-wa" href="https://wa.me/5531996930611?text=Ol%C3%A1%2C%20Luk%20for%20Me.%20Vim%20pelo%20site.">WhatsApp</a>
+    </nav>
+    <a class="header-wa" href="https://wa.me/5531996930611?text=Ol%C3%A1%2C%20Luk%20for%20Me.%20Vim%20pelo%20site.">WhatsApp</a>
+  </header>
+  <main id="conteudo">
+    <section class="page-intro">
+      <div class="wrap">
+        <p class="kicker">Carrinho</p>
+        <h1>Seu pedido</h1>
+        <div data-cart-page></div>
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap legal">
+      <span>© <span id="ano">2026</span> Luk for Me</span>
+      <span>A lente de grau é orçada depois do pagamento da armação.</span>
+    </div>
+  </footer>
+  <script src="js/catalog-data.js?v=9" defer></script>
+  <script src="js/site-settings.js?v=1" defer></script>
+  <script src="js/site.js?v=16" defer></script>
+  <script src="js/cart.js?v=1" defer></script>
+</body>
+</html>

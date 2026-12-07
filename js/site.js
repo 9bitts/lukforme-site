@@ -230,19 +230,26 @@ function openProduct(product) {
     ? product.description
     : product.note
     ? "Este modelo está em falta no momento. Peça para avisar quando voltar."
-    : onSale(product)
-      ? `Campanha até ${campaignUntil()}: ${CAMPAIGN_PERCENT}% nesta armação. O pagamento é só da armação. Depois, no WhatsApp, envie a foto da receita e uma foto de frente.`
-      : "O pagamento é só da armação. Depois, no WhatsApp, envie a foto da receita e uma foto de frente. A lente é orçada em seguida.";
+    : product.category === "Acessório" || product.category === "Clip-on"
+      ? "O pagamento é desta peça."
+      : product.category === "Solar"
+        ? "O pagamento é do óculos. Se quiser lente de grau, marque isso no carrinho."
+        : onSale(product)
+          ? `Campanha até ${campaignUntil()}: ${CAMPAIGN_PERCENT}% nesta armação. O pagamento é só da armação. A receita, se houver, entra no checkout.`
+          : "O pagamento é só da armação. A lente de grau é orçada depois, no mesmo pedido.";
   link.dataset.product = product.id;
   link.href = waHref(productText(product));
   link.textContent = product.note ? "Avisar quando chegar" : "Pedir no WhatsApp";
   link.className = product.note ? "btn btn-dark" : "btn btn-line";
   const pay = dialog.querySelector("[data-pay]");
+  const add = dialog.querySelector("[data-cart-add]");
   const payStatus = dialog.querySelector("[data-pay-status]");
+  const accessory = product.category === "Acessório" || product.category === "Clip-on";
+  if (add) add.hidden = Boolean(product.note);
   if (pay) {
     pay.hidden = Boolean(product.note);
     pay.disabled = false;
-    pay.textContent = onSale(product) ? `Pagar com ${CAMPAIGN_PERCENT}%` : "Pagar a armação";
+    pay.textContent = onSale(product) ? `Pagar com ${CAMPAIGN_PERCENT}%` : (accessory ? "Pagar agora" : "Pagar a armação");
   }
   if (payStatus) {
     payStatus.hidden = true;
@@ -517,10 +524,24 @@ function initDialog() {
   const pay = dialog.querySelector("[data-pay]");
   const payStatus = dialog.querySelector("[data-pay-status]");
   if (pay && payStatus) {
+    const add = document.createElement("button");
+    add.className = "btn btn-line";
+    add.type = "button";
+    add.dataset.cartAdd = "";
+    add.textContent = "Colocar no carrinho";
+    pay.before(add);
+    add.addEventListener("click", () => {
+      const product = catalog.find((item) => item.id === dialog.dataset.product);
+      if (!product || product.note || !window.LUK_CART) return;
+      window.LUK_CART.addProduct(product);
+      payStatus.hidden = false;
+      payStatus.textContent = "No carrinho.";
+    });
     pay.addEventListener("click", () => {
       const product = catalog.find((item) => item.id === dialog.dataset.product);
-      if (!product || pay.disabled) return;
-      startCheckout(product, pay, payStatus);
+      if (!product || pay.disabled || product.note || !window.LUK_CART) return;
+      window.LUK_CART.addProduct(product);
+      location.href = "/checkout";
     });
   }
   const figure = dialog.querySelector("[data-figure]");
@@ -765,6 +786,14 @@ function initOrder() {
 }
 
 document.getElementById("ano") && (document.getElementById("ano").textContent = String(new Date().getFullYear()));
+window.LUK = {
+  catalog,
+  findProduct,
+  payable,
+  selectedVariant,
+  displayName,
+  brl
+};
 initNav();
 initCounts();
 initFeatured();

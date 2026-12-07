@@ -101,7 +101,9 @@ function campaignPercent() {
 }
 
 function script() {
-  return `window.LUK_SETTINGS = ${JSON.stringify(load())};\n`;
+  const current = load();
+  current.freight = { freeFromCents: 80000, shipCents: 2800 };
+  return `window.LUK_SETTINGS = ${JSON.stringify(current)};\n`;
 }
 
 module.exports = {

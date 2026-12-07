@@ -1,0 +1,107 @@
+.header-cart,
+.header-account {
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--text);
+}
+.header-cart b {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.2rem;
+  height: 1.2rem;
+  margin-left: 0.2rem;
+  padding: 0 0.28rem;
+  border-radius: 999px;
+  background: #1c1712;
+  color: #fff;
+  font-size: 0.72rem;
+}
+.header-cart b[hidden] { display: none; }
+.buy-block,
+.buy-form {
+  display: block;
+  margin: 1.2rem 0 0;
+  padding: 1.1rem 1.15rem 1.2rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+}
+.buy-block h2,
+.buy-form h2,
+.buy-block h3 {
+  margin: 0 0 0.35rem;
+  font-family: var(--display);
+  font-size: 1.35rem;
+  letter-spacing: -0.03em;
+}
+.buy-block > p,
+.buy-form > p,
+.buy-set > p { color: var(--text-dim); }
+.buy-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4.5rem auto;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--border);
+}
+.buy-line strong { display: block; }
+.buy-line span,
+.buy-total { color: var(--text-dim); }
+.buy-line input[type="number"] {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.55rem 0.6rem;
+  background: #fff;
+}
+.buy-total { margin: 0.4rem 0 0.8rem; font-weight: 600; }
+.buy-form { display: grid; gap: 0.9rem; }
+.buy-set {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.buy-set legend {
+  font-family: var(--display);
+  font-size: 1.2rem;
+  letter-spacing: -0.03em;
+  margin-bottom: 0.55rem;
+}
+.buy-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.7rem;
+}
+.buy-field { display: grid; gap: 0.3rem; font-size: 0.86rem; }
+.buy-field input {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.7rem 0.8rem;
+  background: #fff;
+  font: inherit;
+}
+.buy-field input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.buy-modes, .buy-actions { display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: center; }
+.buy-check { display: flex; gap: 0.4rem; align-items: center; }
+.buy-summary { margin: 0; font-weight: 600; }
+.buy-status { margin: 0; color: var(--text-dimmer); }
+.contact-add {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.linkish {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+@media (max-width: 720px) {
+  .buy-grid, .buy-line { grid-template-columns: 1fr; }
+}

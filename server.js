@@ -8,6 +8,7 @@ loadEnv(path.join(ROOT, ".env"));
 const store = require("./catalog-store");
 const finance = require("./finance-store");
 const settings = require("./settings-store");
+const shop = require("./shop-store");
 const HANDLE = "oticalukforme";
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, "data");
 const ORDERS_FILE = path.join(DATA_DIR, "orders.jsonl");
@@ -53,6 +54,46 @@ const server = http.createServer((req, res) => {
 
   if (pathname === "/api/checkout" && req.method === "POST") {
     handleCheckout(req, res).catch((error) => fail(res, error));
+    return;
+  }
+  if (pathname === "/api/checkout/resumo" && req.method === "POST") {
+    handleQuote(req, res).catch((error) => fail(res, error));
+    return;
+  }
+  if (pathname === "/api/checkout/lente" && req.method === "POST") {
+    handleLensCheckout(req, res).catch((error) => fail(res, error));
+    return;
+  }
+  if (pathname === "/api/carrinho" && req.method === "POST") {
+    handleCart(req, res).catch((error) => fail(res, error));
+    return;
+  }
+  if (pathname === "/api/conta" && req.method === "GET") {
+    handleAccount(req, res);
+    return;
+  }
+  if (pathname === "/api/conta/entrar" && req.method === "POST") {
+    handleAccountLogin(req, res).catch((error) => fail(res, error));
+    return;
+  }
+  if (pathname === "/api/conta/sair" && req.method === "POST") {
+    handleAccountLogout(req, res);
+    return;
+  }
+  if (pathname === "/api/conta/senha" && req.method === "POST") {
+    handleAccountPassword(req, res).catch((error) => fail(res, error));
+    return;
+  }
+  if (pathname === "/api/pedido" && req.method === "GET") {
+    handleOrderRead(req, res, url);
+    return;
+  }
+  if (pathname === "/api/pedido/receita" && req.method === "POST") {
+    handleReceipt(req, res).catch((error) => fail(res, error));
+    return;
+  }
+  if (pathname === "/api/pedido/receita" && req.method === "GET") {
+    handleReceiptRead(req, res, url);
     return;
   }
   if (pathname === "/api/pagamento" && req.method === "POST") {
@@ -141,7 +182,7 @@ const server = http.createServer((req, res) => {
   }
   if (pathname === "/api/admin/orders" && req.method === "GET") {
     if (!requireAdmin(req, res)) return;
-    sendJson(res, 200, { orders: listOrders() });
+    sendJson(res, 200, { orders: listOrders(), shop: shop.shopSnapshot() });
     return;
   }
   if (pathname === "/api/admin/settings" && req.method === "GET") {
@@ -180,6 +221,10 @@ const server = http.createServer((req, res) => {
   }
   if (financeTask && req.method === "DELETE") {
     removeFinance(req, res, () => finance.removeTask(decodeURIComponent(financeTask[1])));
+    return;
+  }
+  if (pathname === "/api/admin/orders/stage" && req.method === "POST") {
+    handleOrderStage(req, res).catch((error) => fail(res, error));
     return;
   }
   if (pathname.startsWith("/api/")) {
@@ -436,7 +481,11 @@ async function handleCheckout(req, res) {
     sendJson(res, 429, { error: "Muitas tentativas agora. Espere um minuto." });
     return;
   }
-  const body = await readJson(req);
+  const body = await readJson(req, 48 * 1024);
+  if (body && body.customer) {
+    await checkoutCart(req, res, body);
+    return;
+  }
   const code = String(body.code || "").trim();
   const product = catalog.find((item) => item.code.toLowerCase() === code.toLowerCase());
   if (!product) {
@@ -495,6 +544,308 @@ async function handleCheckout(req, res) {
   sendJson(res, 200, { url });
 }
 
+function cookieSecure(req) {
+  const host = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
+  const hostname = host.replace(/:\d+$/, "").toLowerCase();
+  const forwarded = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim();
+  return forwarded === "https" || (forwarded !== "http" && hostname !== "localhost" && hostname !== "127.0.0.1");
+}
+
+function signCustomer(email, exp) {
+  const payload = `${email}|${exp}`;
+  const mac = crypto.createHmac("sha256", adminSecret()).update(payload).digest("base64url");
+  return `${Buffer.from(payload).toString("base64url")}.${mac}`;
+}
+
+function sessionEmail(req) {
+  if (!adminSecret()) return "";
+  const header = String(req.headers.cookie || "");
+  const match = header.match(/(?:^|;\s*)lfm_conta=([^;]+)/);
+  if (!match) return "";
+  const token = decodeURIComponent(match[1]);
+  const dot = token.lastIndexOf(".");
+  if (dot < 1) return "";
+  let payload = "";
+  try {
+    payload = Buffer.from(token.slice(0, dot), "base64url").toString("utf8");
+  } catch {
+    return "";
+  }
+  const mac = token.slice(dot + 1);
+  const expected = crypto.createHmac("sha256", adminSecret()).update(payload).digest("base64url");
+  const left = Buffer.from(mac);
+  const right = Buffer.from(expected);
+  if (left.length !== right.length || !crypto.timingSafeEqual(left, right)) return "";
+  const split = payload.lastIndexOf("|");
+  if (split < 1) return "";
+  const email = payload.slice(0, split);
+  const exp = Number(payload.slice(split + 1));
+  if (!email || !Number.isFinite(exp) || exp < Date.now() / 1000) return "";
+  return email;
+}
+
+function customerCookie(req, email, maxAge = 60 * 60 * 24 * 30) {
+  const exp = Math.floor(Date.now() / 1000) + maxAge;
+  const token = email ? signCustomer(email, exp) : "";
+  const secure = cookieSecure(req) ? "; Secure" : "";
+  return `lfm_conta=${encodeURIComponent(token)}; HttpOnly; Path=/; Max-Age=${email ? maxAge : 0}; SameSite=Lax${secure}`;
+}
+
+function ordersFor(email) {
+  return [...orders.values()]
+    .filter((order) => order.kind !== "lente" && order.customer && order.customer.email === email)
+    .map((order) => shop.customerOrder(order))
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+}
+
+function canSeeOrder(req, order, access) {
+  if (!order) return false;
+  if (adminOk(req)) return true;
+  const email = sessionEmail(req);
+  if (email && order.customer && order.customer.email === email) return true;
+  return Boolean(access && order.access && access === order.access);
+}
+
+function shopError(res, error) {
+  const status = error.status || 500;
+  sendJson(res, status, {
+    error: status === 500 ? "Algo saiu do esperado." : error.message,
+    needPassword: Boolean(error.needPassword)
+  });
+}
+
+async function handleQuote(req, res) {
+  const body = await readJson(req, 32 * 1024);
+  const quote = shop.preview(catalog, body, settings.campaignOn(), settings.campaignPercent());
+  sendJson(res, 200, quote);
+}
+
+async function checkoutCart(req, res, body) {
+  if (!sameSite(req)) {
+    sendJson(res, 403, { error: "Origem recusada." });
+    return;
+  }
+  const prepared = shop.prepareCheckout(catalog, body, settings.campaignOn(), settings.campaignPercent());
+  const account = shop.upsertAccount(prepared.customer, body.password, sessionEmail(req));
+  shop.saveAddress(account.email, prepared.delivery);
+  const orderNsu = `lfm-${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
+  const access = crypto.randomBytes(18).toString("hex");
+  const origin = publicOrigin(req);
+  const first = prepared.quoted.items[0];
+  const payload = {
+    handle: HANDLE,
+    order_nsu: orderNsu,
+    redirect_url: `${origin}/pedido`,
+    items: prepared.payItems,
+    options: { single_payment: true, valid_until: validUntil() }
+  };
+  if (origin.startsWith("https://")) payload.webhook_url = `${origin}/api/webhook/infinitepay`;
+  const result = await infinitePay("/links", payload);
+  const url = findCheckoutUrl(result.data);
+  if (!result.ok || !url) {
+    console.error("InfinitePay recusou o link", result.status);
+    sendJson(res, 502, { error: "A InfinitePay não abriu o pagamento. Tente de novo em instantes." });
+    return;
+  }
+  remember({
+    orderNsu,
+    access,
+    lane: prepared.lane,
+    code: first.code || first.name,
+    color: first.color || "",
+    description: prepared.quoted.items.map((item) => item.description).join(" ").slice(0, 180),
+    cents: prepared.totalCents,
+    goodsCents: prepared.quoted.goodsCents,
+    items: prepared.quoted.items,
+    customer: prepared.customer,
+    delivery: prepared.delivery,
+    prescription: prepared.prescription,
+    stage: "aberto",
+    createdAt: new Date().toISOString()
+  });
+  sendJson(res, 200, {
+    url,
+    orderNsu,
+    access,
+    needsPassword: !account.password
+  }, { "Set-Cookie": customerCookie(req, account.email) });
+}
+
+async function handleLensCheckout(req, res) {
+  if (limited(clientIp(req))) {
+    sendJson(res, 429, { error: "Muitas tentativas agora. Espere um minuto." });
+    return;
+  }
+  const body = await readJson(req);
+  const parent = orders.get(String(body.orderNsu || "").trim());
+  if (!canSeeOrder(req, parent, String(body.access || ""))) {
+    sendJson(res, 404, { error: "Não encontrei esse pedido." });
+    return;
+  }
+  if (parent.stage !== "lente" || parent.lensPaid || !(Number(parent.lensCents) >= 100)) {
+    sendJson(res, 409, { error: "Essa lente ainda não está pronta para pagamento." });
+    return;
+  }
+  const orderNsu = `lfm-lente-${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
+  const origin = publicOrigin(req);
+  const payload = {
+    handle: HANDLE,
+    order_nsu: orderNsu,
+    redirect_url: `${origin}/pedido?order_nsu=${encodeURIComponent(parent.orderNsu)}`,
+    items: [{ quantity: 1, price: Number(parent.lensCents), description: `Lente do pedido ${parent.code || parent.orderNsu}`.slice(0, 120) }],
+    options: { single_payment: true, valid_until: validUntil() }
+  };
+  if (origin.startsWith("https://")) payload.webhook_url = `${origin}/api/webhook/infinitepay`;
+  const result = await infinitePay("/links", payload);
+  const url = findCheckoutUrl(result.data);
+  if (!result.ok || !url) {
+    sendJson(res, 502, { error: "A InfinitePay não abriu o pagamento da lente." });
+    return;
+  }
+  remember({
+    ...parent,
+    lensOrderNsu: orderNsu
+  });
+  remember({
+    orderNsu,
+    kind: "lente",
+    parentNsu: parent.orderNsu,
+    access: parent.access,
+    code: parent.code,
+    cents: Number(parent.lensCents),
+    description: `Lente do pedido ${parent.orderNsu}`,
+    customer: parent.customer,
+    createdAt: new Date().toISOString()
+  });
+  sendJson(res, 200, { url, orderNsu });
+}
+
+async function handleCart(req, res) {
+  const body = await readJson(req, 32 * 1024);
+  shop.saveCart(String(body.id || ""), body, sessionEmail(req));
+  sendJson(res, 200, { ok: true });
+}
+
+function handleAccount(req, res) {
+  const email = sessionEmail(req);
+  const account = email ? shop.loadAccounts().find((item) => item.email === email) : null;
+  sendJson(res, 200, {
+    customer: shop.publicAccount(account),
+    orders: email ? ordersFor(email) : []
+  });
+}
+
+async function handleAccountLogin(req, res) {
+  if (!sameSite(req)) {
+    sendJson(res, 403, { error: "Origem recusada." });
+    return;
+  }
+  if (limited(clientIp(req))) {
+    sendJson(res, 429, { error: "Muitas tentativas agora. Espere um minuto." });
+    return;
+  }
+  const body = await readJson(req);
+  const account = shop.loginAccount(body.email, body.password);
+  sendJson(res, 200, { customer: shop.publicAccount(account) }, { "Set-Cookie": customerCookie(req, account.email) });
+}
+
+function handleAccountLogout(req, res) {
+  sendJson(res, 200, { ok: true }, { "Set-Cookie": customerCookie(req, "", 0) });
+}
+
+async function handleAccountPassword(req, res) {
+  if (!sameSite(req)) {
+    sendJson(res, 403, { error: "Origem recusada." });
+    return;
+  }
+  const email = sessionEmail(req);
+  if (!email) {
+    sendJson(res, 401, { error: "Entre para criar a senha." });
+    return;
+  }
+  const body = await readJson(req);
+  const account = shop.setPassword(email, body.password);
+  sendJson(res, 200, { customer: shop.publicAccount(account) });
+}
+
+function handleOrderRead(req, res, url) {
+  const orderNsu = String(url.searchParams.get("orderNsu") || url.searchParams.get("order_nsu") || "").trim();
+  const order = orders.get(orderNsu);
+  if (!canSeeOrder(req, order, String(url.searchParams.get("access") || ""))) {
+    sendJson(res, 404, { error: "Não encontrei esse pedido." });
+    return;
+  }
+  const view = order.kind === "lente" && order.parentNsu ? orders.get(order.parentNsu) : order;
+  sendJson(res, 200, { order: shop.customerOrder(view || order) });
+}
+
+async function handleReceipt(req, res) {
+  const body = await readJson(req, 4_000_000);
+  const order = orders.get(String(body.orderNsu || "").trim());
+  if (!canSeeOrder(req, order, String(body.access || ""))) {
+    sendJson(res, 404, { error: "Não encontrei esse pedido." });
+    return;
+  }
+  const filename = shop.saveReceipt(order.orderNsu, body.data);
+  const next = {
+    ...order,
+    receiptFile: filename,
+    prescription: "now"
+  };
+  if (order.paid && order.stage === "receita") next.stage = "receita-ok";
+  remember(next);
+  sendJson(res, 200, { ok: true, order: shop.customerOrder(next) });
+}
+
+function handleReceiptRead(req, res, url) {
+  const order = orders.get(String(url.searchParams.get("orderNsu") || "").trim());
+  if (!canSeeOrder(req, order, String(url.searchParams.get("access") || ""))) {
+    sendJson(res, 404, { error: "Não encontrei essa receita." });
+    return;
+  }
+  const file = shop.receiptFile(order && order.receiptFile);
+  if (!file) {
+    sendJson(res, 404, { error: "Essa receita ainda não chegou." });
+    return;
+  }
+  const body = fs.readFileSync(file);
+  const type = file.endsWith(".png") ? "image/png" : file.endsWith(".webp") ? "image/webp" : "image/jpeg";
+  res.writeHead(200, { ...SECURITY, "Content-Type": type, "Cache-Control": "private, no-store", "Content-Length": body.length });
+  res.end(body);
+}
+
+async function handleOrderStage(req, res) {
+  if (!sameSite(req)) {
+    sendJson(res, 403, { error: "Origem recusada." });
+    return;
+  }
+  if (!requireAdmin(req, res)) return;
+  const body = await readJson(req);
+  const order = orders.get(String(body.orderNsu || "").trim());
+  if (!order || order.kind === "lente") {
+    sendJson(res, 404, { error: "Não encontrei esse pedido." });
+    return;
+  }
+  const stage = String(body.stage || "");
+  if (!shop.STAGES.some((item) => item[0] === stage)) {
+    sendJson(res, 422, { error: "Escolha uma etapa do pedido." });
+    return;
+  }
+  const next = { ...order, stage };
+  if (stage === "lente") {
+    const lensCents = Math.round(Number(body.lensCents) * 100);
+    if (!Number.isInteger(lensCents) || lensCents < 100) {
+      sendJson(res, 422, { error: "Informe o valor da lente." });
+      return;
+    }
+    next.lensCents = lensCents;
+    next.lensPaid = false;
+  }
+  if (stage === "sem-lente") next.lensCents = 0;
+  remember(next);
+  sendJson(res, 200, { orders: listOrders(), shop: shop.shopSnapshot() });
+}
+
 async function handlePayment(req, res) {
   const body = await readJson(req);
   const orderNsu = String(body.orderNsu || body.order_nsu || "").trim();
@@ -548,31 +899,44 @@ async function handleWebhook(req, res) {
 function rememberPaid(orderNsu, data, receiptUrl, source) {
   const saved = orders.get(orderNsu) || {};
   const view = paymentView(data, orderNsu, receiptUrl);
-  if (view.paid) {
+  if (!view.paid) return view;
+  const paidAt = saved.paidAt || new Date().toISOString();
+  if (saved.kind === "lente" && saved.parentNsu) {
     remember({
       ...saved,
       ...view,
-      createdAt: saved.createdAt || new Date().toISOString(),
+      createdAt: saved.createdAt || paidAt,
       source,
-      paidAt: saved.paidAt || new Date().toISOString()
+      paidAt
     });
+    const parent = orders.get(saved.parentNsu);
+    if (parent) {
+      remember({
+        ...parent,
+        lensPaid: true,
+        stage: "lente-paga",
+        lensPaidAt: paidAt
+      });
+    }
+    return view;
   }
-  return view;
+  const next = {
+    ...saved,
+    ...view,
+    createdAt: saved.createdAt || paidAt,
+    source,
+    paidAt
+  };
+  if (!saved.paid) next.stage = shop.stageAfterPay(next);
+  remember(next);
+  return { ...view, order: next.customer ? shop.customerOrder(next) : undefined };
 }
 
 function listOrders() {
-  return [...orders.values()].map((order) => ({
-    orderNsu: String(order.orderNsu || ""),
-    code: String(order.code || ""),
-    color: String(order.color || ""),
-    description: String(order.description || ""),
-    cents: Number(order.cents || 0),
-    createdAt: String(order.createdAt || ""),
-    paid: order.paid === true,
-    method: String(order.method || ""),
-    receiptUrl: String(order.receiptUrl || ""),
-    paidAt: String(order.paidAt || "")
-  })).filter((order) => order.orderNsu).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  return [...orders.values()]
+    .filter((order) => order.orderNsu && order.kind !== "lente")
+    .map((order) => shop.adminOrder(order))
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
 }
 
 function paymentView(data, orderNsu, receiptUrl) {
@@ -832,16 +1196,19 @@ function serveUpload(req, res, relative) {
 
 function fail(res, error) {
   const status = error.status || 500;
-  sendJson(res, status, { error: status === 500 ? "Algo saiu do esperado." : error.message });
+  const body = { error: status === 500 ? "Algo saiu do esperado." : error.message };
+  if (error.needPassword) body.needPassword = true;
+  sendJson(res, status, body);
 }
 
-function sendJson(res, status, body) {
+function sendJson(res, status, body, extra) {
   const payload = Buffer.from(JSON.stringify(body));
   res.writeHead(status, {
     ...SECURITY,
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
-    "Content-Length": payload.length
+    "Content-Length": payload.length,
+    ...(extra || {})
   });
   res.end(payload);
 }
