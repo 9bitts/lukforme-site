@@ -1,16 +1,42 @@
 const root = document.getElementById("admin");
+const BOOKS = ["geral", "vendas", "compras", "itens", "extrato", "estoque", "pendencias", "clientes"];
+const BOOK_KIND = { vendas: "venda", compras: "compra", itens: "item", extrato: "extrato", estoque: "estoque", pendencias: "pendencia" };
+const BASE_GROUPS = ["Ateliê", "Studio", "Heritage", "Flex 360°", "Clip-on", "A classificar"];
+const BASE_CATEGORIES = ["Grau", "Solar", "Acessório", "Clip-on", "A classificar"];
+const MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+const COPY = {
+  painel: ["Painel", "Modelos, pedidos e o que ainda falta preencher."],
+  catalogo: ["Catálogo", "Um salvamento atualiza a loja e o Google Shopping."],
+  financeiro: ["Financeiro", "Recebido menos pago é o resultado. O extrato confere o banco."],
+  pedidos: ["Pedidos", "Pagamentos feitos na loja."],
+  loja: ["Loja", "Campanha, destaques, coleções e o WhatsApp."]
+};
+
 let products = [];
+let finance = null;
+let orders = [];
+let settings = null;
+let settingsDraft = null;
 let draft = null;
+let financeDraft = null;
 let query = "";
 let group = "todos";
-let status = "";
-let view = "painel";
 let lens = "";
-let finance = null;
+let sort = "entrada";
+let status = "";
 let financeMonth = "tudo";
 let financeBook = "geral";
-let financeDraft = null;
+let financeQuery = "";
+let financeLens = "";
 let financeStatus = "";
+let customerKey = "";
+let orderFocus = "";
+let view = "painel";
+let ready = false;
+let paintedToken = "";
+let editorStamp = "";
+let financeStamp = "";
+const selected = new Set();
 
 const LENSES = {
   loja: { label: "Na loja", test: (product) => inStore(product) },
@@ -31,6 +57,14 @@ function brl(value) {
   return Number(value || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
+function countLabel(value) {
+  return Number(value || 0).toLocaleString("pt-BR");
+}
+
+function clean(value) {
+  return String(value || "").replace(/\s+/g, " ").trim();
+}
+
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -38,16 +72,8 @@ function el(tag, className, text) {
   return node;
 }
 
-function cover(product) {
-  const visible = (product.variants || []).find((variant) => variant.visible && variant.image);
-  return product.image || (visible && visible.image) || "";
-}
-
-function storeHref(product) {
-  const path = product.category === "Solar"
-    ? "/oculos-de-sol"
-    : (/clip/i.test(product.category) || product.group === "Clip-on" ? "/acessorios" : "/oculos-de-grau");
-  return `${path}?modelo=${encodeURIComponent(product.code)}`;
+function clone(value) {
+  return JSON.parse(JSON.stringify(value));
 }
 
 async function api(url, options) {
@@ -61,39 +87,16 @@ async function api(url, options) {
   return data;
 }
 
-function paintLogin(message) {
-  const form = el("form", "admin-login");
-  form.append(
-    el("h1", "", "Luk for Me"),
-    el("p", "", "Entre para ver o painel e editar as armações."),
-    el("p", "admin-status", message || "")
-  );
-  const field = el("div", "admin-field");
-  const input = document.createElement("input");
-  input.type = "password";
-  input.name = "password";
-  input.required = true;
-  input.autocomplete = "current-password";
-  input.placeholder = "Senha";
-  field.append(input);
-  const button = el("button", "btn btn-dark", "Entrar");
-  button.type = "submit";
-  form.append(field, button);
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    button.disabled = true;
-    try {
-      await api("/api/admin/login", { method: "POST", body: JSON.stringify({ password: input.value }) });
-      await openPanel();
-    } catch (error) {
-      paintLogin(error.message);
-    }
-  });
-  root.replaceChildren(form);
+function cover(product) {
+  const visible = (product.variants || []).find((variant) => variant.visible !== false && variant.image);
+  return product.image || (visible && visible.image) || "";
 }
 
-function clean(value) {
-  return String(value || "").replace(/\s+/g, " ").trim();
+function storeHref(product) {
+  const path = product.category === "Solar"
+    ? "/oculos-de-sol"
+    : (/clip/i.test(product.category) || product.group === "Clip-on" ? "/acessorios" : "/oculos-de-grau");
+  return `${path}?modelo=${encodeURIComponent(product.code)}`;
 }
 
 function inStore(product) {
@@ -141,30 +144,400 @@ function colorCount(product) {
   return (product.variants || []).filter((variant) => variant.visible !== false).length;
 }
 
-function countLabel(value) {
-  return Number(value || 0).toLocaleString("pt-BR");
+function publishGaps(product) {
+  const gaps = [];
+  const code = clean(product.code).toUpperCase();
+  if (!/^[A-Z0-9][A-Z0-9-]{1,20}$/.test(code)) gaps.push("Código");
+  if (!clean(product.group) || clean(product.group).toLowerCase() === "a classificar") gaps.push("Coleção");
+  if (!clean(product.line) || clean(product.line).toLowerCase() === "a classificar") gaps.push("Linha");
+  if (!clean(product.category) || clean(product.category).toLowerCase() === "a classificar") gaps.push("Tipo");
+  if (missingPrice(product)) gaps.push("Preço");
+  if (colorWithoutPhoto(product) || !cover(product)) gaps.push("Foto");
+  return gaps;
 }
 
-function matchesLens(product) {
-  const rule = LENSES[lens];
-  return !rule || rule.test(product);
+function qualityGaps(product) {
+  const gaps = [];
+  if (unnamed(product)) gaps.push("Título");
+  if (missingMeasures(product)) gaps.push("Medidas");
+  if (missingDescription(product)) gaps.push("Descrição");
+  return gaps;
+}
+
+function marginText(product) {
+  const price = Number(product.price);
+  const cost = Number(product.cost);
+  if (!(price >= 1) || product.cost == null || product.cost === "" || !Number.isFinite(cost)) return "";
+  const pct = Math.round(((price - cost) / price) * 100);
+  return `Margem ${pct}% · ${brl(price - cost)}`;
 }
 
 function collectionName(product) {
   return clean(product.group) || "Sem coleção";
 }
 
-function filtered() {
-  const q = query.trim().toLowerCase();
-  return products.filter((item) => {
-    if (group !== "todos" && collectionName(item) !== group) return false;
-    if (!matchesLens(item)) return false;
-    if (!q) return true;
-    return `${item.title} ${item.name} ${item.code} ${item.line} ${item.category} ${item.material} ${item.shape} ${item.supplier}`.toLowerCase().includes(q);
+function choices(key, base) {
+  const extra = products.map((item) => clean(item[key])).filter((value) => value && !base.includes(value));
+  return [...base, ...[...new Set(extra)].sort((a, b) => a.localeCompare(b, "pt"))];
+}
+
+function monthLabel(value) {
+  if (!value || value === "tudo") return "Tudo";
+  const match = String(value).match(/^(\d{4})-(\d{2})$/);
+  if (!match) return value;
+  return `${MONTHS[Number(match[2]) - 1] || match[2]} ${match[1]}`;
+}
+
+function showDay(value) {
+  const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : "—";
+}
+
+function showQty(value) {
+  if (value == null || value === "") return "—";
+  return Number(value).toLocaleString("pt-BR");
+}
+
+function spendKind(record) {
+  const text = `${record.category || ""} ${record.description || ""} ${record.supplier || ""} ${record.note || ""}`.toLowerCase();
+  if (/imposto|tribut|\bdas\b|simples nacional|\bicms\b|\biss\b|\binss\b|\bfgts\b|\birpj\b|\bcsll\b|cofins|\bpis\b/.test(text)) return "imposto";
+  if (/custo fixo|aluguel|sal[aá]rio|pr[oó]-?labore|energia|\bluz\b|[aá]gua|internet|contador|condom[ií]nio|telefone/.test(text)) return "fixo";
+  return "outro";
+}
+
+function isLaboratory(item) {
+  const kind = String(item.item || "").toLowerCase();
+  const reference = String(item.reference || "").toLowerCase();
+  if (/solimax|espace|essilor|zeiss|hoya/.test(reference)) return true;
+  return /^lente\b|adapta/.test(kind);
+}
+
+function saleParts(sale) {
+  const frames = [];
+  const labs = [];
+  for (const item of sale.items || []) {
+    if (isLaboratory(item)) {
+      const label = [item.reference || item.item, item.color].filter(Boolean).join(" ");
+      if (label) labs.push(label);
+      continue;
+    }
+    if (!item.reference) continue;
+    frames.push([item.reference, item.color].filter(Boolean).join(" "));
+  }
+  return { reference: frames.join("\n"), laboratory: labs.join("\n") };
+}
+
+function customerKeyOf(sale) {
+  const phone = String(sale.whatsapp || "").replace(/\D/g, "");
+  if (phone) return `w:${phone}`;
+  const name = clean(sale.customer).toLowerCase();
+  return name ? `n:${name}` : "";
+}
+
+function customers() {
+  const map = new Map();
+  const sales = [...((finance && finance.sales) || [])].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  for (const sale of sales) {
+    const key = customerKeyOf(sale);
+    if (!key) continue;
+    const current = map.get(key) || {
+      key, name: "", sales: [], total: 0, open: 0, whatsapp: "", email: "", cpf: "", birth: "", address: "", doctor: ""
+    };
+    if (sale.customer) current.name = sale.customer;
+    if (sale.whatsapp) current.whatsapp = sale.whatsapp;
+    if (sale.email) current.email = sale.email;
+    if (sale.cpf) current.cpf = sale.cpf;
+    if (sale.birth) current.birth = sale.birth;
+    if (sale.address) current.address = sale.address;
+    if (sale.doctor) current.doctor = sale.doctor;
+    current.sales.push(sale);
+    current.total += Number(sale.gross) || 0;
+    if (sale.status === "a-pagar") current.open += Number(sale.gross) || 0;
+    map.set(key, current);
+  }
+  return [...map.values()].filter((item) => item.name).sort((a, b) => a.name.localeCompare(b.name, "pt"));
+}
+
+function saleForOrder(nsu) {
+  return ((finance && finance.sales) || []).find((sale) => sale.orderNsu && sale.orderNsu === nsu) || null;
+}
+
+function sumBy(list, pick) {
+  return list.reduce((sum, item) => sum + Number(pick(item) || 0), 0);
+}
+
+function encodePart(value) {
+  return encodeURIComponent(value);
+}
+
+function readHash() {
+  const raw = location.hash.replace(/^#/, "");
+  const q = raw.indexOf("?");
+  const path = q >= 0 ? raw.slice(0, q) : raw;
+  const params = new URLSearchParams(q >= 0 ? raw.slice(q + 1) : "");
+  const parts = path.split("/").filter(Boolean).map((part) => {
+    try { return decodeURIComponent(part); } catch { return part; }
+  });
+  return { parts, params };
+}
+
+function buildHash() {
+  const params = new URLSearchParams();
+  if (view === "catalogo") {
+    if (lens) params.set("lente", lens);
+    if (group && group !== "todos") params.set("colecao", group);
+    if (query) params.set("q", query);
+    if (sort && sort !== "entrada") params.set("ordem", sort);
+    const id = draft && draft.id ? `/${encodePart(draft.id)}` : "";
+    const extra = params.toString();
+    return `#catalogo${id}${extra ? `?${extra}` : ""}`;
+  }
+  if (view === "financeiro") {
+    const parts = ["financeiro", financeBook || "geral"];
+    if (financeBook === "clientes" && customerKey) parts.push(encodePart(customerKey));
+    else if (financeDraft && financeDraft.fresh) parts.push("nova");
+    else if (financeDraft && financeDraft.id) parts.push(encodePart(financeDraft.id));
+    if (financeMonth && financeMonth !== "tudo") params.set("mes", financeMonth);
+    if (financeQuery) params.set("q", financeQuery);
+    if (financeLens) params.set("filtro", financeLens);
+    if (financeDraft && financeDraft.fresh && financeDraft.orderNsu) params.set("pedido", financeDraft.orderNsu);
+    if (financeDraft && financeDraft.fresh && financeDraft.customer && !financeDraft.orderNsu) params.set("cliente", financeDraft.customer);
+    const extra = params.toString();
+    return `#${parts.join("/")}${extra ? `?${extra}` : ""}`;
+  }
+  if (view === "pedidos") {
+    return `#pedidos${orderFocus ? `/${encodePart(orderFocus)}` : ""}`;
+  }
+  if (view === "loja") return "#loja";
+  return "#painel";
+}
+
+function writeHash(replace) {
+  const next = buildHash();
+  if (location.hash === next) return;
+  const url = `${location.pathname}${location.search}${next}`;
+  if (replace) history.replaceState(null, "", url);
+  else history.pushState(null, "", url);
+}
+
+function onRoute() {
+  if (!ready) return;
+  if (location.hash === buildHash()) return;
+  applyHash();
+  paint(true);
+}
+
+function applyHash() {
+  const { parts, params } = readHash();
+  const area = ["painel", "catalogo", "pedidos", "financeiro", "loja"].includes(parts[0]) ? parts[0] : "painel";
+  view = area;
+  if (area === "catalogo") {
+    lens = params.get("lente") || "";
+    group = params.get("colecao") || "todos";
+    query = params.get("q") || "";
+    sort = params.get("ordem") || "entrada";
+    const id = parts[1] || "";
+    const product = id ? products.find((item) => item.id === id) : null;
+    draft = product ? clone(product) : null;
+    if (draft && draft.image && !(draft.photos || []).includes(draft.image)) {
+      draft.photos = [draft.image, ...(draft.photos || [])].filter(Boolean).slice(0, 12);
+    }
+    status = "";
+  } else {
+    draft = null;
+  }
+  if (area === "financeiro") {
+    financeBook = BOOKS.includes(parts[1]) ? parts[1] : "geral";
+    financeMonth = params.get("mes") || "tudo";
+    financeQuery = params.get("q") || "";
+    financeLens = params.get("filtro") || "";
+    customerKey = financeBook === "clientes" ? (parts[2] || "") : "";
+    financeDraft = null;
+    if (financeBook !== "clientes" && parts[2] === "nova") financeDraft = freshFinance(params);
+    else if (financeBook !== "clientes" && parts[2]) financeDraft = recordFromHash(financeBook, parts[2]);
+    financeStatus = "";
+  } else if (area !== "pedidos") {
+    financeDraft = null;
+  }
+  if (area === "pedidos") orderFocus = parts[1] || "";
+  editorStamp = "";
+  financeStamp = "";
+}
+
+function freshFinance(params) {
+  const kind = BOOK_KIND[financeBook] || "venda";
+  const order = orders.find((item) => item.orderNsu === (params.get("pedido") || ""));
+  if (order && !saleForOrder(order.orderNsu)) return draftFromOrder(order);
+  const name = params.get("cliente") || "";
+  if (name) return draftFromCustomer(name);
+  return { kind, fresh: true };
+}
+
+function recordFromHash(book, id) {
+  const kind = BOOK_KIND[book];
+  const lists = {
+    vendas: finance && finance.sales,
+    compras: (finance && finance.purchases || []).filter((item) => item.source !== "item"),
+    itens: (finance && finance.purchases || []).filter((item) => item.source === "item"),
+    extrato: finance && finance.statement,
+    estoque: finance && finance.stock,
+    pendencias: finance && finance.tasks
+  };
+  const found = (lists[book] || []).find((item) => item.id === id);
+  if (!found) return null;
+  const copy = clone(found);
+  copy.kind = kind;
+  return copy;
+}
+
+function draftFromOrder(order) {
+  const gross = Math.round(Number(order.cents || 0)) / 100;
+  return {
+    kind: "venda",
+    fresh: true,
+    orderNsu: order.orderNsu,
+    date: String(order.createdAt || "").slice(0, 10),
+    place: "Site",
+    customer: "",
+    payment: order.method === "pix" ? "Pix" : order.method === "credit_card" ? "Cartão" : "Site",
+    gross,
+    fee: "",
+    note: "",
+    status: order.paid ? "recebido" : "a-pagar",
+    items: [{ item: "Armação", reference: order.code || "", color: order.color || "", price: gross, discount: "" }]
+  };
+}
+
+function draftFromCustomer(name) {
+  const found = customers().find((item) => item.name.toLowerCase() === String(name).trim().toLowerCase());
+  return {
+    kind: "venda",
+    fresh: true,
+    customer: found ? found.name : name,
+    whatsapp: found ? found.whatsapp : "",
+    email: found ? found.email : "",
+    cpf: found ? found.cpf : "",
+    birth: found ? found.birth : "",
+    address: found ? found.address : "",
+    doctor: found ? found.doctor : ""
+  };
+}
+
+function paintLogin(message) {
+  ready = false;
+  paintedToken = "";
+  const form = el("form", "admin-login");
+  form.append(el("h1", "", "Luk for Me"), el("p", "", "Entre para ver o painel e editar as armações."), el("p", "admin-status", message || ""));
+  const field = el("div", "admin-field");
+  const input = document.createElement("input");
+  input.type = "password";
+  input.name = "password";
+  input.required = true;
+  input.autocomplete = "current-password";
+  input.placeholder = "Senha";
+  field.append(input);
+  const button = el("button", "btn btn-dark", "Entrar");
+  button.type = "submit";
+  form.append(field, button);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    button.disabled = true;
+    try {
+      await api("/api/admin/login", { method: "POST", body: JSON.stringify({ password: input.value }) });
+      await openPanel();
+    } catch (error) {
+      paintLogin(error.message);
+    }
+  });
+  root.replaceChildren(form);
+}
+
+function ensureShell() {
+  if (root.querySelector(":scope > .admin")) return;
+  const shell = el("div", "admin");
+  const bar = el("div", "admin-bar");
+  const heading = el("div");
+  heading.append(el("h1", "", "Painel"), el("p", "", ""));
+  const nav = el("nav", "admin-nav");
+  [
+    ["painel", "Painel"],
+    ["catalogo", "Catálogo"],
+    ["pedidos", "Pedidos"],
+    ["financeiro", "Financeiro"],
+    ["loja", "Loja"]
+  ].forEach(([key, label]) => {
+    const button = el("button", "", label);
+    button.type = "button";
+    button.dataset.view = key;
+    button.addEventListener("click", () => {
+      view = key;
+      if (key !== "catalogo") {
+        draft = null;
+        status = "";
+      }
+      if (key !== "financeiro") {
+        financeDraft = null;
+        customerKey = "";
+      }
+      if (key !== "pedidos") orderFocus = "";
+      if (key === "financeiro") financeBook = financeBook || "geral";
+      writeHash(false);
+      paint(true);
+    });
+    nav.append(button);
+  });
+  const logout = el("button", "btn btn-line", "Sair");
+  logout.type = "button";
+  logout.addEventListener("click", async () => {
+    await api("/api/admin/logout", { method: "POST", body: "{}" });
+    draft = null;
+    financeDraft = null;
+    selected.clear();
+    history.replaceState(null, "", location.pathname);
+    paintLogin();
+  });
+  const end = el("div", "admin-bar-end");
+  end.append(nav, logout);
+  bar.append(heading, end);
+  shell.append(bar, el("div", "admin-main"));
+  root.replaceChildren(shell);
+}
+
+function markNav() {
+  const shell = root.querySelector(":scope > .admin");
+  if (!shell) return;
+  const [title, subtitle] = COPY[view] || COPY.painel;
+  shell.querySelector("h1").textContent = title;
+  shell.querySelector(".admin-bar p").textContent = subtitle;
+  shell.querySelectorAll(".admin-nav button").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.view === view));
   });
 }
 
-function showCatalog(next) {
+function paint(force) {
+  ensureShell();
+  markNav();
+  const token = view === "financeiro" ? `financeiro:${financeBook}` : view;
+  const main = root.querySelector(".admin-main");
+  if (force || paintedToken !== token || !main.childElementCount) {
+    paintedToken = token;
+    editorStamp = "";
+    financeStamp = "";
+    main.className = "admin-main";
+    main.replaceChildren();
+    if (view === "painel") renderHome(main);
+    else if (view === "catalogo") renderCatalog(main);
+    else if (view === "financeiro") renderFinance(main);
+    else if (view === "pedidos") renderOrders(main);
+    else renderStore(main);
+    return;
+  }
+  if (view === "catalogo") refreshCatalog();
+  else if (view === "financeiro") refreshFinance();
+  else if (view === "pedidos") refreshOrders();
+}
+
+function goCatalog(next) {
   view = "catalogo";
   draft = null;
   status = "";
@@ -173,7 +546,65 @@ function showCatalog(next) {
     if ("group" in next) group = next.group;
     if ("query" in next) query = next.query;
   }
-  paint();
+  writeHash(false);
+  paint(paintedToken !== "catalogo");
+}
+
+function statCard(value, label, onClick) {
+  const button = el("button", "admin-card");
+  button.type = "button";
+  button.append(el("span", "admin-card-value", countLabel(value)), el("span", "admin-card-label", label));
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+function renderHome(main) {
+  const home = el("div", "admin-home");
+  const cards = el("div", "admin-cards");
+  cards.append(
+    statCard(products.length, "No catálogo", () => goCatalog({ lens: "", group: "todos", query: "" })),
+    statCard(products.filter(inStore).length, "Na loja", () => goCatalog({ lens: "loja", group: "todos", query: "" })),
+    statCard(products.filter(offStore).length, "Fora da loja", () => goCatalog({ lens: "fora", group: "todos", query: "" }))
+  );
+  const split = el("div", "admin-card-split");
+  split.append(
+    statCard(products.filter(onSale).length, "À venda", () => goCatalog({ lens: "venda", group: "todos", query: "" })),
+    statCard(products.filter(outOfStock).length, "Em falta", () => goCatalog({ lens: "falta", group: "todos", query: "" }))
+  );
+  split.querySelectorAll(".admin-card").forEach((button) => button.classList.remove("admin-card"));
+  cards.append(split);
+  home.append(cards, gapSection("Para publicar", "Fora da loja. Cada número abre essa lista.", [
+    ["classificar", "A classificar"],
+    ["sem-nome", "Sem nome"],
+    ["sem-preco", "Sem preço"],
+    ["sem-medidas", "Sem medidas"],
+    ["sem-foto", "Cor visível sem foto"]
+  ]), gapSection("Já na loja", "Já aparecem na vitrine, com a ficha incompleta.", [
+    ["loja-titulo", "Sem título"],
+    ["loja-medidas", "Sem medidas"],
+    ["loja-descricao", "Sem descrição"]
+  ]));
+  const stock = el("section", "admin-section");
+  stock.append(el("h2", "", "Por coleção"), el("p", "", "Modelos e cores visíveis. Em falta é o aviso da ficha, não a quantidade de peças."));
+  stock.append(collectionTable());
+  home.append(stock, ordersTeaser());
+  main.append(home);
+}
+
+function gapSection(title, copy, rows) {
+  const section = el("section", "admin-section");
+  section.append(el("h2", "", title), el("p", "", copy));
+  const row = el("div", "admin-pills");
+  rows.forEach(([key, label]) => {
+    const button = el("button", "admin-pill");
+    button.type = "button";
+    const count = products.filter((product) => LENSES[key].test(product)).length;
+    button.append(el("strong", "", countLabel(count)), el("span", "", label));
+    button.addEventListener("click", () => goCatalog({ lens: key, group: "todos", query: "" }));
+    row.append(button);
+  });
+  section.append(row);
+  return section;
 }
 
 function collectionRows() {
@@ -185,136 +616,7 @@ function collectionRows() {
   });
   return [...map.entries()]
     .map(([name, items]) => ({ name, items, queue: name.toLowerCase() === "a classificar" }))
-    .sort((a, b) => {
-      if (a.queue !== b.queue) return a.queue ? 1 : -1;
-      return b.items.length - a.items.length || a.name.localeCompare(b.name, "pt");
-    });
-}
-
-function openLens(nextLens, nextGroup) {
-  showCatalog({ lens: nextLens, group: nextGroup || "todos", query: "" });
-}
-
-function paint() {
-  if (view === "painel") paintHome();
-  else if (view === "financeiro") paintFinance();
-  else paintCatalog();
-}
-
-function viewButton(label, active, onClick) {
-  const button = el("button", "", label);
-  button.type = "button";
-  button.setAttribute("aria-pressed", String(active));
-  button.addEventListener("click", onClick);
-  return button;
-}
-
-function frame(title, subtitle) {
-  const shell = el("div", "admin");
-  const bar = el("div", "admin-bar");
-  const heading = el("div");
-  heading.append(el("h1", "", title), el("p", "", subtitle));
-  const nav = el("nav", "admin-nav");
-  nav.append(
-    viewButton("Painel", view === "painel", () => {
-      view = "painel";
-      draft = null;
-      paint();
-    }),
-    viewButton("Catálogo", view === "catalogo", () => {
-      showCatalog({ lens: "", group: "todos", query: "" });
-    }),
-    viewButton("Financeiro", view === "financeiro", () => openFinance())
-  );
-  const logout = el("button", "btn btn-line", "Sair");
-  logout.type = "button";
-  logout.addEventListener("click", async () => {
-    await api("/api/admin/logout", { method: "POST", body: "{}" });
-    draft = null;
-    view = "painel";
-    lens = "";
-    group = "todos";
-    query = "";
-    paintLogin();
-  });
-  const end = el("div", "admin-bar-end");
-  end.append(nav, logout);
-  bar.append(heading, end);
-  shell.append(bar);
-  return shell;
-}
-
-function statCard(value, label, onClick) {
-  const button = el("button", "admin-card");
-  button.type = "button";
-  button.append(el("span", "admin-card-value", countLabel(value)), el("span", "admin-card-label", label));
-  button.addEventListener("click", onClick);
-  return button;
-}
-
-function gapButton(key, label) {
-  const button = el("button", "admin-pill");
-  button.type = "button";
-  const count = products.filter((product) => LENSES[key].test(product)).length;
-  button.append(el("strong", "", countLabel(count)), el("span", "", label));
-  button.addEventListener("click", () => openLens(key));
-  return button;
-}
-
-function paintHome() {
-  const shell = frame("Painel", "Modelos, coleções e o que ainda falta preencher.");
-  const home = el("div", "admin-home");
-  const cards = el("div", "admin-cards");
-  cards.append(
-    statCard(products.length, "No catálogo", () => openLens("", "todos")),
-    statCard(products.filter(inStore).length, "Na loja", () => openLens("loja")),
-    statCard(products.filter(offStore).length, "Fora da loja", () => openLens("fora"))
-  );
-  const split = el("div", "admin-card-split");
-  split.append(
-    statCard(products.filter(onSale).length, "À venda", () => openLens("venda")),
-    statCard(products.filter(outOfStock).length, "Em falta", () => openLens("falta"))
-  );
-  split.querySelectorAll(".admin-card").forEach((button) => button.classList.remove("admin-card"));
-  cards.append(split);
-
-  const publish = el("section", "admin-section");
-  publish.append(
-    el("h2", "", "Para publicar"),
-    el("p", "", "Fora da loja. Cada número abre essa lista.")
-  );
-  const publishRow = el("div", "admin-pills");
-  [
-    ["classificar", "A classificar"],
-    ["sem-nome", "Sem nome"],
-    ["sem-preco", "Sem preço"],
-    ["sem-medidas", "Sem medidas"],
-    ["sem-foto", "Cor visível sem foto"]
-  ].forEach(([key, label]) => publishRow.append(gapButton(key, label)));
-  publish.append(publishRow);
-
-  const weak = el("section", "admin-section");
-  weak.append(
-    el("h2", "", "Já na loja"),
-    el("p", "", "Já aparecem na vitrine, com a ficha incompleta.")
-  );
-  const weakRow = el("div", "admin-pills");
-  [
-    ["loja-titulo", "Sem título"],
-    ["loja-medidas", "Sem medidas"],
-    ["loja-descricao", "Sem descrição"]
-  ].forEach(([key, label]) => weakRow.append(gapButton(key, label)));
-  weak.append(weakRow);
-
-  const stock = el("section", "admin-section");
-  stock.append(
-    el("h2", "", "Por coleção"),
-    el("p", "", "Modelos e cores visíveis. Em falta é o aviso da ficha, não a quantidade de peças.")
-  );
-  stock.append(collectionTable());
-  home.append(cards, publish, weak, stock);
-  shell.append(home);
-  root.replaceChildren(shell);
+    .sort((a, b) => (a.queue !== b.queue ? (a.queue ? 1 : -1) : b.items.length - a.items.length || a.name.localeCompare(b.name, "pt")));
 }
 
 function collectionTable() {
@@ -322,9 +624,7 @@ function collectionTable() {
   const table = el("table", "admin-table");
   const head = document.createElement("thead");
   const headRow = document.createElement("tr");
-  ["Coleção", "Modelos", "Na loja", "Fora da loja", "À venda", "Em falta", "Cores"].forEach((label) => {
-    headRow.append(el("th", "", label));
-  });
+  ["Coleção", "Modelos", "Na loja", "Fora da loja", "À venda", "Em falta", "Cores"].forEach((label) => headRow.append(el("th", "", label)));
   head.append(headRow);
   const body = document.createElement("tbody");
   collectionRows().forEach((row) => {
@@ -333,7 +633,7 @@ function collectionTable() {
     const nameCell = document.createElement("td");
     const nameButton = el("button", "admin-num", row.name);
     nameButton.type = "button";
-    nameButton.addEventListener("click", () => openLens("", row.name));
+    nameButton.addEventListener("click", () => goCatalog({ lens: "", group: row.name, query: "" }));
     nameCell.append(nameButton);
     tr.append(nameCell);
     [
@@ -344,11 +644,11 @@ function collectionTable() {
       ["falta", row.items.filter(outOfStock).length]
     ].forEach(([key, value]) => {
       const cell = document.createElement("td");
-      cell.append(countButton(value, () => openLens(key, row.name)));
+      cell.append(countButton(value, () => goCatalog({ lens: key, group: row.name, query: "" })));
       tr.append(cell);
     });
     const colors = document.createElement("td");
-    colors.append(countButton(row.items.reduce((sum, product) => sum + colorCount(product), 0), () => openLens("", row.name)));
+    colors.append(countButton(row.items.reduce((sum, product) => sum + colorCount(product), 0), () => goCatalog({ lens: "", group: row.name, query: "" })));
     tr.append(colors);
     body.append(tr);
   });
@@ -364,84 +664,351 @@ function countButton(value, onClick) {
   return button;
 }
 
-function paintCatalog() {
-  const previousList = root.querySelector(".admin-list");
-  const listScroll = previousList ? previousList.scrollTop : 0;
-  const pageScroll = window.scrollY;
-  const shell = frame("Catálogo", "Um salvamento atualiza a loja e o Google Shopping.");
+function ordersTeaser() {
+  const section = el("section", "admin-section");
+  const linked = new Set(((finance && finance.sales) || []).map((sale) => sale.orderNsu).filter(Boolean));
+  const waiting = orders.filter((order) => !linked.has(order.orderNsu));
+  section.append(el("h2", "", "Pagamentos do site"), el("p", "", waiting.length ? `${countLabel(waiting.length)} ainda não viraram venda.` : "Os pagamentos da loja entram aqui."));
+  const row = el("div", "admin-pills");
+  orders.slice(0, 5).forEach((order) => {
+    const button = el("button", "admin-pill");
+    button.type = "button";
+    const label = `${order.code || "Pedido"} · ${brl((Number(order.cents) || 0) / 100)}`;
+    button.append(el("strong", "", order.paid ? "Pago" : "Aberto"), el("span", "", label));
+    button.addEventListener("click", () => openOrder(order.orderNsu));
+    row.append(button);
+  });
+  if (!orders.length) row.append(el("p", "admin-empty", "Nenhum pagamento do site ainda."));
+  const all = el("button", "linkish", "Ver pedidos");
+  all.type = "button";
+  all.addEventListener("click", () => openOrder(""));
+  section.append(row, all);
+  return section;
+}
 
+function openOrder(nsu) {
+  view = "pedidos";
+  orderFocus = nsu || "";
+  writeHash(false);
+  paint(true);
+}
+
+function matchesLens(product) {
+  const rule = LENSES[lens];
+  return !rule || rule.test(product);
+}
+
+function filtered() {
+  const q = query.trim().toLowerCase();
+  const list = products.filter((item) => {
+    if (group !== "todos" && collectionName(item) !== group) return false;
+    if (!matchesLens(item)) return false;
+    if (!q) return true;
+    return `${item.title} ${item.name} ${item.code} ${item.line} ${item.category} ${item.material} ${item.shape} ${item.supplier}`.toLowerCase().includes(q);
+  });
+  return sorted(list);
+}
+
+function sorted(list) {
+  const rank = new Map(products.map((item, index) => [item.id, index]));
+  const nameOf = (product) => clean(product.title || product.name || product.line || product.code);
+  const copy = list.slice();
+  copy.sort((a, b) => {
+    if (sort === "nome") return nameOf(a).localeCompare(nameOf(b), "pt");
+    if (sort === "codigo") return String(a.code).localeCompare(String(b.code), "pt");
+    if (sort === "preco") return Number(b.price) - Number(a.price) || nameOf(a).localeCompare(nameOf(b), "pt");
+    if (sort === "colecao") return collectionName(a).localeCompare(collectionName(b), "pt") || nameOf(a).localeCompare(nameOf(b), "pt");
+    if (sort === "falta") {
+      const score = (product) => publishGaps(product).length * 10 + qualityGaps(product).length + (clean(product.note) ? 5 : 0);
+      return score(b) - score(a) || nameOf(a).localeCompare(nameOf(b), "pt");
+    }
+    return (rank.get(a.id) || 0) - (rank.get(b.id) || 0);
+  });
+  return copy;
+}
+
+function catalogMeta() {
+  const active = [];
+  if (group !== "todos") active.push(group);
+  if (LENSES[lens]) active.push(LENSES[lens].label);
+  const count = `${countLabel(filtered().length)} modelos`;
+  return active.length ? `${active.join(" · ")} · ${count}` : count;
+}
+
+function catalogStamp() {
+  if (!draft) return "";
+  return `${draft.id}|${status}|${draft.image || ""}|${(draft.photos || []).length}|${(draft.variants || []).length}`;
+}
+
+function renderCatalog(main) {
+  main.classList.add("admin-catalog");
+  if (draft) main.classList.add("has-draft");
+  main.append(catalogTools(), el("div", "admin-bulk"), catalogLayout());
+  refreshCatalog();
+}
+
+function catalogTools() {
   const tools = el("div", "admin-tools");
   const search = document.createElement("input");
   search.type = "search";
   search.placeholder = "Buscar código ou nome";
   search.value = query;
+  search.dataset.focus = "catalog-search";
   search.addEventListener("input", () => {
+    const start = search.selectionStart;
+    const end = search.selectionEnd;
     query = search.value;
-    paint();
+    writeHash(true);
+    refreshCatalog();
+    const again = document.querySelector("[data-focus='catalog-search']");
+    if (again && again === search) search.setSelectionRange(start, end);
   });
   const select = document.createElement("select");
-  const groups = ["todos", ...new Set(products.map(collectionName))];
-  groups.forEach((name) => select.append(new Option(name === "todos" ? "Todas as coleções" : name, name)));
-  select.value = groups.includes(group) ? group : "todos";
+  select.dataset.catalogGroup = "true";
+  fillGroupOptions(select);
   select.addEventListener("change", () => {
     group = select.value;
-    paint();
+    writeHash(true);
+    refreshCatalog();
   });
-  const active = [];
-  if (group !== "todos") active.push(group);
-  if (LENSES[lens]) active.push(LENSES[lens].label);
-  const meta = el("p", "admin-meta", active.length ? `${active.join(" · ")} · ${countLabel(filtered().length)} modelos` : `${countLabel(filtered().length)} modelos`);
-  tools.append(search, select, meta);
-  if (active.length) {
-    const clear = el("button", "linkish", "Ver todos");
-    clear.type = "button";
-    clear.addEventListener("click", () => showCatalog({ lens: "", group: "todos", query: "" }));
-    tools.append(clear);
-  }
+  const order = document.createElement("select");
+  order.dataset.catalogSort = "true";
+  [
+    ["entrada", "Ordem do catálogo"],
+    ["nome", "Nome"],
+    ["codigo", "Código"],
+    ["preco", "Preço"],
+    ["colecao", "Coleção"],
+    ["falta", "O que falta"]
+  ].forEach(([value, label]) => order.append(new Option(label, value)));
+  order.value = sort;
+  order.addEventListener("change", () => {
+    sort = order.value;
+    writeHash(true);
+    refreshCatalog();
+  });
+  const meta = el("p", "admin-meta");
+  meta.dataset.catalogMeta = "true";
+  const create = el("button", "btn btn-dark", "Nova armação");
+  create.type = "button";
+  create.addEventListener("click", createProduct);
+  const filters = el("span");
+  filters.dataset.catalogFilters = "true";
+  tools.append(search, select, order, meta, create, filters);
+  return tools;
+}
 
+function fillGroupOptions(select) {
+  const names = ["todos", ...new Set(products.map(collectionName))];
+  select.replaceChildren();
+  names.forEach((name) => select.append(new Option(name === "todos" ? "Todas as coleções" : name, name)));
+  select.value = names.includes(group) ? group : "todos";
+}
+
+function catalogLayout() {
   const layout = el("div", "admin-layout");
-  const list = el("div", "admin-list");
-  const visible = filtered();
-  if (!visible.length) {
-    list.append(el("p", "admin-empty", "Nenhuma armação com esse filtro."));
+  layout.append(el("div", "admin-list"), el("div", "admin-editor"));
+  return layout;
+}
+
+function refreshCatalog() {
+  const main = root.querySelector(".admin-main");
+  if (!main || !main.querySelector(".admin-list")) {
+    paint(true);
+    return;
   }
+  main.classList.toggle("has-draft", Boolean(draft));
+  const search = main.querySelector("[data-focus='catalog-search']");
+  if (search && document.activeElement !== search) search.value = query;
+  const select = main.querySelector("[data-catalog-group]");
+  if (select && document.activeElement !== select) fillGroupOptions(select);
+  const order = main.querySelector("[data-catalog-sort]");
+  if (order && document.activeElement !== order && [...order.options].some((item) => item.value === sort)) order.value = sort;
+  const meta = main.querySelector("[data-catalog-meta]");
+  if (meta) meta.textContent = catalogMeta();
+  const filters = main.querySelector("[data-catalog-filters]");
+  if (filters) {
+    filters.replaceChildren();
+    if (lens || group !== "todos") {
+      const clear = el("button", "linkish", "Ver todos");
+      clear.type = "button";
+      clear.addEventListener("click", () => goCatalog({ lens: "", group: "todos", query }));
+      filters.append(clear);
+    }
+  }
+  fillBulk(main.querySelector(".admin-bulk"));
+  fillCatalogList(main.querySelector(".admin-list"));
+  const stamp = catalogStamp();
+  if (stamp !== editorStamp) {
+    editorStamp = stamp;
+    fillEditor(main.querySelector(".admin-editor"));
+  }
+}
+
+function fillBulk(host) {
+  if (!host) return;
+  host.replaceChildren();
+  const visible = filtered();
+  const mark = el("button", "btn btn-line", "Marcar estas");
+  mark.type = "button";
+  mark.addEventListener("click", () => {
+    visible.forEach((product) => selected.add(product.id));
+    refreshCatalog();
+  });
+  host.append(mark);
+  if (!selected.size) return;
+  host.append(el("strong", "", `${countLabel(selected.size)} selecionadas`));
+  const publish = el("button", "btn btn-dark", "Publicar");
+  publish.type = "button";
+  publish.addEventListener("click", () => applyBulk({ published: true }, "Publicar"));
+  const hide = el("button", "btn btn-line", "Tirar da loja");
+  hide.type = "button";
+  hide.addEventListener("click", () => applyBulk({ published: false }, "Tirar da loja"));
+  const missing = el("button", "btn btn-line", "Marcar falta");
+  missing.type = "button";
+  missing.addEventListener("click", () => applyBulk({ note: "Em falta" }, "Marcar falta em"));
+  const back = el("button", "btn btn-line", "Tirar falta");
+  back.type = "button";
+  back.addEventListener("click", () => applyBulk({ note: "" }, "Tirar a falta de"));
+  const collection = document.createElement("select");
+  choices("group", BASE_GROUPS).forEach((name) => collection.append(new Option(name, name)));
+  const applyGroup = el("button", "btn btn-line", "Mudar coleção");
+  applyGroup.type = "button";
+  applyGroup.addEventListener("click", () => applyBulk({ group: collection.value }, `Mover para ${collection.value}`));
+  const clear = el("button", "linkish", "Limpar seleção");
+  clear.type = "button";
+  clear.addEventListener("click", () => {
+    selected.clear();
+    refreshCatalog();
+  });
+  host.append(publish, hide, missing, back, collection, applyGroup, clear);
+}
+
+async function applyBulk(patch, label) {
+  const ids = [...selected];
+  if (!ids.length) return;
+  const noun = ids.length === 1 ? "armação" : "armações";
+  if (!window.confirm(`${label} ${ids.length} ${noun}?`)) return;
+  try {
+    const data = await api("/api/admin/products/bulk", { method: "POST", body: JSON.stringify({ ids, patch }) });
+    for (const product of data.products || []) {
+      const index = products.findIndex((item) => item.id === product.id);
+      if (index >= 0) products[index] = product;
+      if (draft && draft.id === product.id) draft = clone(product);
+    }
+    const failed = data.errors || [];
+    status = failed.length
+      ? `${countLabel((data.products || []).length)} atualizadas. ${countLabel(failed.length)} ficaram de fora: ${failed[0].code || ""} ${failed[0].error}`.trim()
+      : `${countLabel((data.products || []).length)} atualizadas.`;
+    editorStamp = "";
+    refreshCatalog();
+  } catch (error) {
+    status = error.message;
+    editorStamp = "";
+    refreshCatalog();
+  }
+}
+
+async function createProduct() {
+  try {
+    const data = await api("/api/admin/products", { method: "POST", body: "{}" });
+    products.unshift(data.product);
+    draft = clone(data.product);
+    status = "Armação nova, ainda fora da loja.";
+    editorStamp = "";
+    writeHash(false);
+    paint(paintedToken !== "catalogo");
+  } catch (error) {
+    status = error.message;
+    refreshCatalog();
+  }
+}
+
+function fillCatalogList(list) {
+  const top = list.scrollTop;
+  list.replaceChildren();
+  const visible = filtered();
+  if (!visible.length) list.append(el("p", "admin-empty", "Nenhuma armação com esse filtro."));
   visible.forEach((product) => {
-    const button = el("button", "admin-item");
-    button.type = "button";
-    button.setAttribute("aria-pressed", String(draft && draft.id === product.id));
+    const button = el("div", "admin-item");
+    button.tabIndex = 0;
+    button.setAttribute("role", "button");
+    button.setAttribute("aria-pressed", String(Boolean(draft && draft.id === product.id)));
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = selected.has(product.id);
+    box.title = "Selecionar";
+    box.addEventListener("click", (event) => event.stopPropagation());
+    box.addEventListener("change", () => {
+      if (box.checked) selected.add(product.id);
+      else selected.delete(product.id);
+      fillBulk(document.querySelector(".admin-bulk"));
+    });
     const src = cover(product);
     if (src) {
       const img = document.createElement("img");
       img.src = src;
       img.alt = "";
-      button.append(img);
-    } else {
-      button.append(el("div", "admin-ph"));
-    }
+      button.append(box, img);
+    } else button.append(box, el("div", "admin-ph"));
     const copy = el("div");
     const photoCount = Array.isArray(product.photos) ? product.photos.length : 0;
-    const photoNote = photoCount > 1 ? ` · ${photoCount} fotos` : "";
-    copy.append(el("strong", "", product.title || product.name || product.line), el("span", "", `${product.code} · ${product.group}${photoNote}`));
-    button.append(copy, el("span", product.published === false ? "admin-pending" : "", product.published === false ? "Sem dados" : brl(product.price)));
-    button.addEventListener("click", () => {
-      draft = JSON.parse(JSON.stringify(product));
-      status = "";
-      paint();
+    copy.append(
+      el("strong", "", product.title || product.name || product.line || product.code),
+      el("span", "", `${product.code} · ${product.group}${photoCount > 1 ? ` · ${photoCount} fotos` : ""}`)
+    );
+    button.append(copy, itemBadges(product));
+    button.addEventListener("click", (event) => {
+      if (event.target.closest("input")) return;
+      openProduct(product);
+    });
+    button.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") openProduct(product);
     });
     list.append(button);
   });
+  list.scrollTop = top;
+}
 
-  const editor = el("div", "admin-editor");
-  if (!draft) {
-    editor.append(el("h2", "", "Escolha uma armação"), el("p", "admin-meta", "A lista reúne todos os modelos do catálogo."));
-  } else {
-    editor.append(editorForm());
+function itemBadges(product) {
+  const side = el("div", "admin-badges");
+  side.append(el("span", "", Number(product.price) >= 1 ? brl(product.price) : "Sem preço"));
+  if (outOfStock(product)) side.append(el("span", "admin-badge is-gap", "Em falta"));
+  side.append(el("span", inStore(product) ? "admin-badge" : "admin-badge is-off", inStore(product) ? "Na loja" : "Fora"));
+  if (publishGaps(product).length || qualityGaps(product).length) side.append(el("span", "admin-badge is-weak", "Incompleta"));
+  return side;
+}
+
+function openProduct(product) {
+  if (draft && draft.id === product.id) return;
+  draft = clone(product);
+  if (draft.image && !(draft.photos || []).includes(draft.image)) {
+    draft.photos = [draft.image, ...(draft.photos || [])].filter(Boolean).slice(0, 12);
   }
-  layout.append(list, editor);
-  shell.append(tools, layout);
-  root.replaceChildren(shell);
-  if (listScroll) list.scrollTop = listScroll;
-  if (pageScroll) window.scrollTo(0, pageScroll);
+  status = "";
+  editorStamp = "";
+  writeHash(false);
+  refreshCatalog();
+}
+
+function fillEditor(host) {
+  if (!host) return;
+  host.replaceChildren();
+  const back = el("button", "admin-back", "Voltar à lista");
+  back.type = "button";
+  back.addEventListener("click", () => {
+    draft = null;
+    status = "";
+    editorStamp = "";
+    writeHash(true);
+    refreshCatalog();
+  });
+  host.append(back);
+  if (!draft) {
+    host.append(el("h2", "", "Escolha uma armação"), el("p", "admin-meta", "A lista reúne todos os modelos do catálogo."));
+    return;
+  }
+  host.append(editorForm());
 }
 
 function field(label, node) {
@@ -450,77 +1017,97 @@ function field(label, node) {
   return wrap;
 }
 
+function paintChecklist() {
+  const host = document.querySelector(".admin-check");
+  if (!host || !draft) return;
+  host.replaceChildren();
+  publishGaps(draft).forEach((label) => host.append(el("li", "", label)));
+  publishGaps(draft).length || host.append(el("li", "is-ok", "Pronta para publicar"));
+  qualityGaps(draft).forEach((label) => host.append(el("li", "is-quality", label)));
+  const margin = document.querySelector("[data-margin]");
+  if (margin) margin.textContent = marginText(draft);
+}
+
+function choiceField(label, key, values) {
+  const wrap = el("div", "admin-field admin-choice");
+  wrap.append(el("label", "", label));
+  const select = document.createElement("select");
+  const current = clean(draft[key]);
+  const options = [...new Set(values.filter(Boolean))];
+  select.append(new Option("Escolher", ""));
+  options.forEach((name) => select.append(new Option(name, name)));
+  select.append(new Option("Outra…", "__nova__"));
+  const custom = document.createElement("input");
+  custom.maxLength = 40;
+  custom.placeholder = `Nova ${label.toLowerCase()}`;
+  const known = options.includes(current);
+  if (current && !known) {
+    select.value = "__nova__";
+    custom.value = current;
+  } else {
+    custom.hidden = true;
+    select.value = known ? current : "";
+  }
+  select.addEventListener("change", () => {
+    custom.hidden = select.value !== "__nova__";
+    draft[key] = select.value === "__nova__" ? custom.value : select.value;
+    if (!custom.hidden) custom.focus();
+    paintChecklist();
+  });
+  custom.addEventListener("input", () => {
+    draft[key] = custom.value;
+    paintChecklist();
+  });
+  wrap.append(select, custom);
+  return wrap;
+}
+
+function textField(label, key, max, onType) {
+  const input = document.createElement("input");
+  input.maxLength = max;
+  input.value = draft[key] || "";
+  input.addEventListener("input", () => {
+    draft[key] = input.value;
+    if (onType) onType();
+  });
+  return field(label, input);
+}
+
 function editorForm() {
   const form = document.createElement("form");
-  form.append(el("h2", "", draft.title || draft.name || draft.code), el("p", "admin-meta", `${draft.code} · ${draft.line} · ${draft.category} · ${draft.group}`));
-  if (draft.published === false) {
-    form.append(el("p", "admin-note", "Esta foto ainda não entra na loja nem no Google Shopping. Preencha código, coleção, linha, tipo e preço, e marque para publicar."));
-  }
-
-  const photo = el("div", "admin-photo");
-  if (draft.image) {
-    const img = document.createElement("img");
-    img.src = draft.image;
-    img.alt = "";
-    photo.append(img);
-  }
-  const photoInput = document.createElement("input");
-  photoInput.type = "file";
-  photoInput.accept = "image/jpeg,image/png,image/webp";
-  photoInput.addEventListener("change", () => uploadInto(photoInput, (image) => {
-    draft.image = image;
-    status = "Foto enviada. Salve para publicar.";
-    paint();
-  }));
-  photo.append(photoInput);
-  form.append(field("Foto", photo));
-  const angles = Array.isArray(draft.photos) ? draft.photos.filter(Boolean) : [];
-  if (angles.length > 1) {
-    const row = el("div", "admin-angles");
-    angles.forEach((src) => {
-      const button = el("button", src === draft.image ? "is-cover" : "");
-      button.type = "button";
-      button.title = src === draft.image ? "Foto principal" : "Usar como foto principal";
-      const img = document.createElement("img");
-      img.src = src;
-      img.alt = "";
-      button.append(img);
-      button.addEventListener("click", () => {
-        draft.image = src;
-        if (draft.variants && draft.variants.length === 1) draft.variants[0].image = src;
-        status = "Foto principal trocada. Salve para guardar.";
-        paint();
-      });
-      row.append(button);
-    });
-    form.append(field("Fotos deste óculos", row));
-  }
-
+  form.append(
+    el("h2", "", draft.title || draft.name || draft.code),
+    el("p", "admin-meta", `${draft.code} · ${draft.line} · ${draft.category} · ${draft.group}`)
+  );
+  const checks = el("ul", "admin-check");
+  form.append(checks);
+  form.append(galleryField());
   const identity = el("div", "admin-grid");
   identity.append(
-    textField("Código", "code", 21),
-    textField("Coleção", "group", 40),
-    textField("Linha", "line", 40),
-    textField("Tipo", "category", 40)
+    textField("Código", "code", 21, paintChecklist),
+    choiceField("Coleção", "group", choices("group", BASE_GROUPS)),
+    choiceField("Linha", "line", choices("line", [])),
+    choiceField("Tipo", "category", choices("category", BASE_CATEGORIES))
   );
   form.append(identity);
-
   const publish = document.createElement("input");
   publish.type = "checkbox";
   publish.checked = draft.published !== false;
   publish.addEventListener("change", () => {
     draft.published = publish.checked;
-    const price = form.querySelector("input[placeholder='Preencha para publicar']");
+    const price = form.querySelector("[data-price]");
     if (price) price.required = publish.checked;
+    paintChecklist();
+    fillCatalogList(document.querySelector(".admin-list"));
   });
   const publishRow = el("label", "admin-publish");
   publishRow.append(publish, document.createTextNode("Aparece na loja"));
   form.append(publishRow);
-
+  form.append(stockField());
   const title = document.createElement("input");
   title.value = draft.title || "";
   title.maxLength = 80;
-  title.addEventListener("input", () => { draft.title = title.value; });
+  title.addEventListener("input", () => { draft.title = title.value; paintChecklist(); });
   const subtitle = document.createElement("input");
   subtitle.value = draft.subtitle || "";
   subtitle.maxLength = 120;
@@ -529,87 +1116,145 @@ function editorForm() {
   description.rows = 4;
   description.maxLength = 800;
   description.value = draft.description || "";
-  description.addEventListener("input", () => { draft.description = description.value; });
+  description.addEventListener("input", () => { draft.description = description.value; paintChecklist(); });
   form.append(field("Título", title), field("Subtítulo", subtitle), field("Descrição", description));
-
   const measures = el("div", "admin-grid");
-  measures.append(
-    measure("Horizontal", "horizontal"),
-    measure("Ponte", "bridge"),
-    measure("Haste", "temple"),
-    priceField()
-  );
+  measures.append(measure("Horizontal", "horizontal"), measure("Ponte", "bridge"), measure("Haste", "temple"), priceField());
   form.append(measures, el("p", "admin-meta", "Medidas em milímetros. Ponte, haste e horizontal aparecem na ficha da loja."));
+  form.append(el("p", "admin-meta", "Título, medidas e descrição não travam a publicação. Deixam a ficha melhor."));
   form.append(el("h2", "", "Ficha interna"), el("p", "admin-meta", "Custo e características ficam no admin. A loja não mostra."));
   const internal = el("div", "admin-grid");
-  internal.append(costField(), textField("Material", "material", 40), textField("Formato", "shape", 40), textField("Público", "audience", 40));
+  internal.append(costField(), choiceField("Material", "material", choices("material", [])), choiceField("Formato", "shape", choices("shape", [])), textField("Público", "audience", 40));
   const internalMore = el("div", "admin-grid");
   internalMore.append(textField("Fornecedor", "supplier", 40), textField("Tamanho", "fit", 8), textField("Detalhe", "detail", 80), textField("Pedir", "reorder", 20));
-  form.append(internal, internalMore);
-
-  form.append(el("h2", "", "Cores"));
+  form.append(internal, internalMore, el("h2", "", "Cores"));
   const colors = el("div", "admin-colors");
-  draft.variants.forEach((variant, index) => colors.append(colorRow(variant, index)));
+  (draft.variants || []).forEach((variant, index) => colors.append(colorRow(variant, index)));
   form.append(colors);
   const add = el("button", "linkish", "Adicionar cor");
   add.type = "button";
   add.addEventListener("click", () => {
-    draft.variants.push({ name: `C${draft.variants.length + 1}`, image: "", color: "#8a6844", visible: true });
-    paint();
+    draft.variants.push({ name: `C${draft.variants.length + 1}`, image: "", color: "#8a6844", visible: false });
+    editorStamp = "";
+    refreshCatalog();
   });
   form.append(add);
-
   const actions = el("div", "admin-actions");
   const save = el("button", "btn btn-dark", "Salvar");
   save.type = "submit";
-  const view = el("a", "btn btn-line", "Ver na loja");
-  view.href = storeHref(draft);
-  view.target = "_blank";
+  const viewLink = el("a", "btn btn-line", "Ver na loja");
+  viewLink.href = storeHref(draft);
+  viewLink.target = "_blank";
+  const copy = el("button", "btn btn-line", "Duplicar");
+  copy.type = "button";
+  copy.addEventListener("click", duplicateProduct);
   const removeButton = el("button", "linkish admin-delete", "Excluir");
   removeButton.type = "button";
-  removeButton.addEventListener("click", async () => {
-    const label = draft.title && draft.title !== "Sem nome" ? `${draft.title} (${draft.code})` : draft.code;
-    if (!window.confirm(`Excluir ${label}? A armação sai do admin e da loja.`)) return;
-    removeButton.disabled = true;
-    try {
-      await api(`/api/admin/products/${encodeURIComponent(draft.id)}`, { method: "DELETE" });
-      products = products.filter((item) => item.id !== draft.id);
-      draft = null;
-      status = "";
-    } catch (error) {
-      status = error.message;
-    }
-    paint();
-  });
-  actions.append(save, view, removeButton, el("p", "admin-status", status));
+  removeButton.addEventListener("click", removeProduct);
+  actions.append(save, viewLink, copy, removeButton, el("p", "admin-status", status));
   form.append(actions);
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    save.disabled = true;
-    status = "Salvando…";
-    try {
-      const data = await api(`/api/admin/products/${encodeURIComponent(draft.id)}`, {
-        method: "PUT",
-        body: JSON.stringify(draft)
-      });
-      const index = products.findIndex((item) => item.id === data.product.id);
-      if (index >= 0) products[index] = data.product;
-      draft = JSON.parse(JSON.stringify(data.product));
-      status = "Salvo na loja e no Google Shopping.";
-    } catch (error) {
-      status = error.message;
-    }
-    paint();
-  });
+  form.addEventListener("submit", saveProduct);
+  paintChecklist();
   return form;
 }
 
-function textField(label, key, max) {
-  const input = document.createElement("input");
-  input.maxLength = max;
-  input.value = draft[key] || "";
-  input.addEventListener("input", () => { draft[key] = input.value; });
-  return field(label, input);
+function stockField() {
+  const row = el("div", "admin-field");
+  const missing = document.createElement("input");
+  missing.type = "checkbox";
+  missing.checked = Boolean(clean(draft.note));
+  const note = document.createElement("input");
+  note.value = draft.note || "";
+  note.maxLength = 80;
+  note.placeholder = "Em falta";
+  note.disabled = !missing.checked;
+  const label = el("label", "admin-publish");
+  label.append(missing, document.createTextNode("Em falta"));
+  missing.addEventListener("change", () => {
+    if (missing.checked) {
+      draft.note = clean(note.value) || "Em falta";
+      note.value = draft.note;
+      note.disabled = false;
+      note.focus();
+    } else {
+      draft.note = "";
+      note.disabled = true;
+    }
+    fillCatalogList(document.querySelector(".admin-list"));
+  });
+  note.addEventListener("input", () => { draft.note = note.value; });
+  row.append(el("label", "", "Aviso na loja"), label, note);
+  return row;
+}
+
+function galleryField() {
+  const wrap = el("div", "admin-field");
+  wrap.append(el("label", "", "Fotos"));
+  const photos = (Array.isArray(draft.photos) ? draft.photos : []).filter(Boolean).slice(0, 12);
+  draft.photos = photos;
+  const row = el("div", "admin-angles");
+  photos.forEach((src, index) => {
+    const card = el("div");
+    const button = el("button", src === draft.image ? "is-cover" : "");
+    button.type = "button";
+    button.title = src === draft.image ? "Foto principal" : "Usar como foto principal";
+    const img = document.createElement("img");
+    img.src = src;
+    img.alt = "";
+    button.append(img);
+    button.addEventListener("click", () => {
+      draft.image = src;
+      if (draft.variants && draft.variants.length === 1) draft.variants[0].image = src;
+      status = "Foto principal trocada. Salve para guardar.";
+      editorStamp = "";
+      refreshCatalog();
+    });
+    const tools = el("div", "admin-photo-tools");
+    const earlier = el("button", "linkish", "Antes");
+    earlier.type = "button";
+    earlier.disabled = index === 0;
+    earlier.addEventListener("click", () => movePhoto(index, -1));
+    const later = el("button", "linkish", "Depois");
+    later.type = "button";
+    later.disabled = index === photos.length - 1;
+    later.addEventListener("click", () => movePhoto(index, 1));
+    const remove = el("button", "linkish", "Tirar");
+    remove.type = "button";
+    remove.addEventListener("click", () => removePhoto(src));
+    tools.append(earlier, later, remove);
+    card.append(button, tools);
+    row.append(card);
+  });
+  const file = document.createElement("input");
+  file.type = "file";
+  file.accept = "image/jpeg,image/png,image/webp";
+  file.addEventListener("change", () => uploadInto(file, (image) => {
+    if (!draft.photos.includes(image) && draft.photos.length < 12) draft.photos.push(image);
+    if (!draft.image) draft.image = image;
+    status = "Foto enviada. Salve para publicar.";
+    editorStamp = "";
+    refreshCatalog();
+  }));
+  wrap.append(row, file, el("p", "admin-meta", "Até 12 fotos. A borda marca a foto principal."));
+  return wrap;
+}
+
+function movePhoto(index, delta) {
+  const next = index + delta;
+  if (!draft.photos || next < 0 || next >= draft.photos.length) return;
+  const [item] = draft.photos.splice(index, 1);
+  draft.photos.splice(next, 0, item);
+  status = "Ordem das fotos alterada. Salve para guardar.";
+  editorStamp = "";
+  refreshCatalog();
+}
+
+function removePhoto(src) {
+  draft.photos = (draft.photos || []).filter((item) => item !== src);
+  if (draft.image === src) draft.image = draft.photos[0] || "";
+  status = "Foto retirada. Salve para guardar.";
+  editorStamp = "";
+  refreshCatalog();
 }
 
 function measure(label, key) {
@@ -619,7 +1264,10 @@ function measure(label, key) {
   input.max = "200";
   input.inputMode = "numeric";
   input.value = draft[key] || "";
-  input.addEventListener("input", () => { draft[key] = input.value; });
+  input.addEventListener("input", () => {
+    draft[key] = input.value;
+    paintChecklist();
+  });
   return field(label, input);
 }
 
@@ -628,13 +1276,33 @@ function priceField() {
   input.type = "number";
   input.min = "1";
   input.step = "0.01";
+  input.dataset.price = "true";
   input.required = draft.published !== false;
   input.value = draft.price ? draft.price : "";
   input.placeholder = "Preencha para publicar";
-  input.addEventListener("input", () => { draft.price = Number(input.value); });
+  input.addEventListener("input", () => {
+    draft.price = Number(input.value);
+    paintChecklist();
+  });
   const wrap = field("Preço", input);
   wrap.classList.add("span-2");
+  wrap.append(el("p", "admin-meta"));
+  wrap.lastChild.dataset.margin = "true";
   return wrap;
+}
+
+function costField() {
+  const input = document.createElement("input");
+  input.type = "number";
+  input.min = "0";
+  input.step = "0.01";
+  input.placeholder = "Só no admin";
+  input.value = draft.cost != null && draft.cost !== "" ? draft.cost : "";
+  input.addEventListener("input", () => {
+    draft.cost = input.value === "" ? null : Number(input.value);
+    paintChecklist();
+  });
+  return field("Custo", input);
 }
 
 function colorRow(variant, index) {
@@ -643,7 +1311,10 @@ function colorRow(variant, index) {
   visible.type = "checkbox";
   visible.checked = variant.visible !== false;
   visible.title = "Aparece para escolher";
-  visible.addEventListener("change", () => { variant.visible = visible.checked; });
+  visible.addEventListener("change", () => {
+    variant.visible = visible.checked;
+    paintChecklist();
+  });
   const name = document.createElement("input");
   name.value = variant.name || "";
   name.placeholder = "Nome da cor";
@@ -662,14 +1333,17 @@ function colorRow(variant, index) {
   file.addEventListener("change", () => uploadInto(file, (image) => {
     variant.image = image;
     if (!draft.image) draft.image = image;
+    if (!(draft.photos || []).includes(image) && (draft.photos || []).length < 12) draft.photos.push(image);
     status = "Foto da cor enviada. Salve para publicar.";
-    paint();
+    editorStamp = "";
+    refreshCatalog();
   }));
   const remove = el("button", "linkish", "Tirar");
   remove.type = "button";
   remove.addEventListener("click", () => {
     draft.variants.splice(index, 1);
-    paint();
+    editorStamp = "";
+    refreshCatalog();
   });
   row.append(visible, name, label, color);
   if (variant.image) {
@@ -695,131 +1369,365 @@ function uploadInto(input, done) {
       done(data.image);
     } catch (error) {
       status = error.message;
-      paint();
+      editorStamp = "";
+      refreshCatalog();
     }
   };
   reader.readAsDataURL(file);
 }
 
-function openFinance() {
-  view = "financeiro";
-  draft = null;
-  financeDraft = null;
-  financeStatus = "";
-  paint();
+async function saveProduct(event) {
+  event.preventDefault();
+  const save = event.submitter;
+  if (save) save.disabled = true;
+  status = "Salvando…";
+  const statusNode = document.querySelector(".admin-editor .admin-status");
+  if (statusNode) statusNode.textContent = status;
+  try {
+    const data = await api(`/api/admin/products/${encodeURIComponent(draft.id)}`, { method: "PUT", body: JSON.stringify(draft) });
+    const index = products.findIndex((item) => item.id === data.product.id);
+    if (index >= 0) products[index] = data.product;
+    draft = clone(data.product);
+    status = "Salvo na loja e no Google Shopping.";
+  } catch (error) {
+    status = error.message;
+  }
+  editorStamp = "";
+  refreshCatalog();
+}
+
+async function duplicateProduct() {
+  if (!draft) return;
+  try {
+    const data = await api(`/api/admin/products/${encodeURIComponent(draft.id)}/duplicate`, { method: "POST", body: "{}" });
+    products.unshift(data.product);
+    draft = clone(data.product);
+    status = "Cópia fora da loja, com código novo.";
+    editorStamp = "";
+    writeHash(false);
+    refreshCatalog();
+  } catch (error) {
+    status = error.message;
+    editorStamp = "";
+    refreshCatalog();
+  }
+}
+
+async function removeProduct() {
+  if (!draft) return;
+  const label = draft.title && draft.title !== "Sem nome" ? `${draft.title} (${draft.code})` : draft.code;
+  if (!window.confirm(`Excluir ${label}? A armação sai do admin e da loja.`)) return;
+  try {
+    await api(`/api/admin/products/${encodeURIComponent(draft.id)}`, { method: "DELETE" });
+    selected.delete(draft.id);
+    products = products.filter((item) => item.id !== draft.id);
+    draft = null;
+    status = "";
+    editorStamp = "";
+    writeHash(true);
+  } catch (error) {
+    status = error.message;
+  }
+  refreshCatalog();
 }
 
 function financeKeep(date) {
   return financeMonth === "tudo" || String(date || "").slice(0, 7) === financeMonth;
 }
 
-function financeView() {
+function financeRows() {
   const book = finance || { sales: [], purchases: [], statement: [], stock: [], tasks: [], months: ["tudo"] };
-  const sales = book.sales.filter((item) => financeKeep(item.date));
-  const payments = book.purchases.filter((item) => item.source !== "item" && financeKeep(item.date));
-  const items = book.purchases.filter((item) => item.source === "item");
-  const statement = book.statement.filter((item) => financeKeep(item.date));
-  return { sales, payments, items, statement, stock: book.stock, tasks: book.tasks, months: book.months || ["tudo"] };
+  return {
+    sales: book.sales.filter((item) => financeKeep(item.date)),
+    payments: book.purchases.filter((item) => item.source !== "item" && financeKeep(item.date)),
+    items: book.purchases.filter((item) => item.source === "item"),
+    statement: book.statement.filter((item) => financeKeep(item.date)),
+    stock: book.stock,
+    tasks: book.tasks,
+    months: book.months || ["tudo"]
+  };
 }
 
-function sumBy(list, pick) {
-  return list.reduce((sum, item) => sum + Number(pick(item) || 0), 0);
+function financeMatch(record) {
+  const q = financeQuery.trim().toLowerCase();
+  if (!q) return true;
+  const money = [record.gross, record.received, record.total, record.amount, record.fee].filter((value) => value != null).map((value) => String(value));
+  return `${JSON.stringify(record)} ${money.join(" ")}`.toLowerCase().includes(q);
 }
 
-function spendKind(record) {
-  const text = `${record.category || ""} ${record.description || ""} ${record.supplier || ""} ${record.note || ""}`.toLowerCase();
-  if (/imposto|tribut|\bdas\b|simples nacional|\bicms\b|\biss\b|\binss\b|\bfgts\b|\birpj\b|\bcsll\b|cofins|\bpis\b/.test(text)) return "imposto";
-  if (/custo fixo|aluguel|sal[aá]rio|pr[oó]-?labore|energia|\bluz\b|[aá]gua|internet|contador|condom[ií]nio|telefone/.test(text)) return "fixo";
-  return "outro";
+function lensKeep(record, book) {
+  if (!financeLens) return true;
+  if (book === "vendas" && financeLens === "a-receber") return record.status === "a-pagar";
+  if (book === "compras" && ["imposto", "fixo", "outro"].includes(financeLens)) return spendKind(record) === financeLens;
+  if (book === "extrato" && financeLens === "entrada") return record.direction === "Entrada";
+  if (book === "extrato" && financeLens === "saida") return record.direction !== "Entrada";
+  if (book === "pendencias" && financeLens === "aberto") return !record.done;
+  if (book === "itens" && financeLens === "conferido") return record.checked;
+  if (book === "itens" && financeLens === "aberto") return !record.checked;
+  return true;
+}
+
+function narrow(records, book) {
+  return records.filter((record) => lensKeep(record, book) && financeMatch(record));
+}
+
+function renderFinance(main) {
+  if (!finance) {
+    main.append(el("p", "", "Não consegui abrir o financeiro."));
+    const retry = el("button", "btn btn-line", "Tentar de novo");
+    retry.type = "button";
+    retry.addEventListener("click", () => openPanel());
+    main.append(retry);
+    return;
+  }
+  main.append(financeTools(), el("div", "admin-card-host"), financeLayout());
+  refreshFinance();
+}
+
+function financeTools() {
+  const rows = financeRows();
+  const tools = el("div", "admin-tools");
+  const month = document.createElement("select");
+  month.dataset.financeMonth = "true";
+  rows.months.forEach((value) => month.append(new Option(monthLabel(value), value)));
+  if (!rows.months.includes(financeMonth)) financeMonth = "tudo";
+  month.value = financeMonth;
+  month.addEventListener("change", () => {
+    financeMonth = month.value;
+    writeHash(true);
+    refreshFinance();
+  });
+  const books = el("div", "admin-books");
+  [
+    ["geral", "Geral"],
+    ["vendas", "Vendas"],
+    ["compras", "Compras"],
+    ["itens", "Itens"],
+    ["extrato", "Extrato"],
+    ["estoque", "Estoque"],
+    ["pendencias", "Pendências"],
+    ["clientes", "Clientes"]
+  ].forEach(([key, label]) => {
+    const button = el("button", "", label);
+    button.type = "button";
+    button.dataset.book = key;
+    button.setAttribute("aria-pressed", String(financeBook === key));
+    button.addEventListener("click", () => openFinanceBook(key, ""));
+    books.append(button);
+  });
+  const search = document.createElement("input");
+  search.type = "search";
+  search.placeholder = "Buscar nome, referência ou valor";
+  search.value = financeQuery;
+  search.dataset.financeSearch = "true";
+  search.addEventListener("input", () => {
+    const start = search.selectionStart;
+    const end = search.selectionEnd;
+    financeQuery = search.value;
+    writeHash(true);
+    refreshFinance();
+    if (document.activeElement === search) search.setSelectionRange(start, end);
+  });
+  const download = el("button", "btn btn-line", "Exportar Excel");
+  download.type = "button";
+  download.addEventListener("click", exportFinance);
+  tools.append(month, books, search, download);
+  return tools;
+}
+
+function openFinanceBook(book, nextLens) {
+  const same = view === "financeiro" && financeBook === book;
+  view = "financeiro";
+  financeBook = book;
+  financeLens = nextLens || "";
+  if (!same) financeQuery = "";
+  financeDraft = null;
+  customerKey = "";
+  financeStatus = "";
+  writeHash(false);
+  paint(false);
+}
+
+function financeLayout() {
+  const split = el("div", "admin-split");
+  const primary = el("div", "admin-primary");
+  primary.append(el("section", "admin-section"));
+  primary.firstChild.dataset.financeSection = "true";
+  split.append(primary, el("aside", "admin-drawer"));
+  return split;
+}
+
+function refreshFinance() {
+  const main = root.querySelector(".admin-main");
+  if (!main || !main.querySelector("[data-finance-section]")) {
+    paint(true);
+    return;
+  }
+  main.querySelectorAll(".admin-books button").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.book === financeBook));
+  });
+  const month = main.querySelector("[data-finance-month]");
+  if (month && document.activeElement !== month && [...month.options].some((item) => item.value === financeMonth)) month.value = financeMonth;
+  const search = main.querySelector("[data-finance-search]");
+  if (search && document.activeElement !== search) search.value = financeQuery;
+  const cards = main.querySelector(".admin-card-host");
+  if (cards) {
+    cards.replaceChildren();
+    const row = financeBook === "geral" ? null : bookCards(narrowRows());
+    if (row) cards.append(row);
+  }
+  fillFinanceSection(main.querySelector("[data-finance-section]"));
+  syncFinanceDrawer();
+}
+
+function narrowRows() {
+  const rows = financeRows();
+  return {
+    sales: narrow(rows.sales, "vendas"),
+    payments: narrow(rows.payments, "compras"),
+    items: narrow(rows.items, "itens"),
+    statement: narrow(rows.statement, "extrato"),
+    stock: narrow(rows.stock, "estoque"),
+    tasks: narrow(rows.tasks, "pendencias"),
+    customers: customers().filter((item) => financeMatch(item))
+  };
+}
+
+function bookCards(rows) {
+  const cards = financeBook === "vendas" ? [
+    [countLabel(rows.sales.length), "Vendas", ""],
+    [brl(sumBy(rows.sales, (item) => item.gross)), "Vendido", ""],
+    [brl(sumBy(rows.sales, (item) => item.received)), "Recebido", ""],
+    [brl(sumBy(rows.sales.filter((item) => item.status === "a-pagar"), (item) => item.gross)), "A receber", "a-receber"],
+    [brl(sumBy(rows.sales, (item) => item.fee)), "Taxa", ""]
+  ] : financeBook === "compras" ? [
+    [countLabel(rows.payments.length), "Compras", ""],
+    [brl(sumBy(rows.payments, (item) => item.total)), "Pago", ""],
+    [brl(sumBy(rows.payments.filter((item) => spendKind(item) === "imposto"), (item) => item.total)), "Impostos", "imposto"],
+    [brl(sumBy(rows.payments.filter((item) => spendKind(item) === "fixo"), (item) => item.total)), "Custos fixos", "fixo"],
+    [brl(sumBy(rows.payments.filter((item) => spendKind(item) === "outro"), (item) => item.total)), "Demais", "outro"]
+  ] : financeBook === "itens" ? [
+    [countLabel(rows.items.length), "Itens", ""],
+    [brl(sumBy(rows.items, (item) => item.total)), "Total", ""],
+    [countLabel(sumBy(rows.items, (item) => item.quantity)), "Unidades", ""],
+    [countLabel(rows.items.filter((item) => item.checked).length), "Conferidos", "conferido"],
+    [countLabel(rows.items.filter((item) => !item.checked).length), "Sem conferir", "aberto"]
+  ] : financeBook === "extrato" ? [
+    [brl(sumBy(rows.statement.filter((item) => item.direction === "Entrada"), (item) => item.amount)), "Entradas", "entrada"],
+    [brl(sumBy(rows.statement.filter((item) => item.direction !== "Entrada"), (item) => item.amount)), "Saídas", "saida"],
+    [brl(sumBy(rows.statement.filter((item) => item.direction === "Entrada"), (item) => item.amount) - sumBy(rows.statement.filter((item) => item.direction !== "Entrada"), (item) => item.amount)), "Saldo", ""],
+    [countLabel(rows.statement.length), "Lançamentos", ""]
+  ] : financeBook === "estoque" ? stockCards(rows.stock) : financeBook === "pendencias" ? [
+    [countLabel(rows.tasks.length), "Pendências", ""],
+    [countLabel(rows.tasks.filter((item) => !item.done).length), "Em aberto", "aberto"],
+    [countLabel(rows.tasks.filter((item) => item.done).length), "Resolvidas", ""]
+  ] : [
+    [countLabel(rows.customers.length), "Clientes", ""],
+    [brl(sumBy(rows.customers, (item) => item.open)), "A receber", ""]
+  ];
+  return cardRow(cards, (key) => {
+    financeLens = key && financeLens === key ? "" : key;
+    writeHash(true);
+    refreshFinance();
+  });
+}
+
+function stockCards(stock) {
+  const lines = stockLines(stock);
+  const pieces = sumBy(lines, (item) => item.quantity);
+  const grau = sumBy(lines.filter((item) => /grau/i.test(item.kind)), (item) => item.quantity);
+  const solar = sumBy(lines.filter((item) => /solar/i.test(item.kind)), (item) => item.quantity);
+  const clip = sumBy(lines.filter((item) => /clip/i.test(item.kind)), (item) => item.quantity);
+  return [
+    [countLabel(pieces), "Peças", ""],
+    [countLabel(grau), "Grau", ""],
+    [countLabel(solar), "Solar", ""],
+    [countLabel(clip), "Clip-on", ""],
+    [countLabel(pieces - grau - solar - clip), "Outros", ""]
+  ];
 }
 
 function stockLines(stock) {
   const dated = [...new Set(stock.map((item) => item.snapshot).filter((value) => /^\d{4}-\d{2}-\d{2}$/.test(value)))].sort();
   const snapshot = dated.length ? dated[dated.length - 1] : (stock[0] && stock[0].snapshot) || "";
-  return (snapshot ? stock.filter((item) => item.snapshot === snapshot) : stock)
-    .filter((item) => !/^total$/i.test(item.item));
+  return (snapshot ? stock.filter((item) => item.snapshot === snapshot) : stock).filter((item) => !/^total$/i.test(item.item || ""));
 }
 
-function latestCountDate(stock) {
-  const dated = [...new Set((stock || []).map((item) => item.snapshot).filter((value) => /^\d{4}-\d{2}-\d{2}$/.test(value)))].sort();
-  if (dated.length) return dated[dated.length - 1];
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-}
-
-function financeCards(rows) {
-  if (financeBook === "vendas") {
-    const open = rows.sales.filter((item) => item.status === "a-pagar");
-    return [
-      [countLabel(rows.sales.length), "Vendas"],
-      [brl(sumBy(rows.sales, (item) => item.gross)), "Vendido"],
-      [brl(sumBy(rows.sales, (item) => item.received)), "Recebido"],
-      [brl(sumBy(open, (item) => item.gross)), "A receber"],
-      [brl(sumBy(rows.sales, (item) => item.fee)), "Taxa"]
-    ];
-  }
-  if (financeBook === "compras") {
-    const installment = rows.payments.filter((item) => item.installments);
-    const cash = rows.payments.filter((item) => !item.installments);
-    const categories = new Set(rows.payments.map((item) => item.category).filter(Boolean));
-    return [
-      [countLabel(rows.payments.length), "Compras"],
-      [brl(sumBy(rows.payments, (item) => item.total)), "Pago"],
-      [brl(sumBy(installment, (item) => item.total)), "Parcelado"],
-      [brl(sumBy(cash, (item) => item.total)), "À vista"],
-      [countLabel(categories.size), "Categorias"]
-    ];
-  }
-  if (financeBook === "itens") {
-    const categories = new Set(rows.items.map((item) => item.category).filter(Boolean));
-    return [
-      [countLabel(rows.items.length), "Itens"],
-      [brl(sumBy(rows.items, (item) => item.total)), "Total"],
-      [countLabel(sumBy(rows.items, (item) => item.quantity)), "Unidades"],
-      [countLabel(categories.size), "Categorias"],
-      [countLabel(rows.items.filter((item) => item.checked).length), "Conferidos"]
-    ];
-  }
-  if (financeBook === "extrato") {
-    const inbound = sumBy(rows.statement.filter((item) => item.direction === "Entrada"), (item) => item.amount);
-    const outbound = sumBy(rows.statement.filter((item) => item.direction !== "Entrada"), (item) => item.amount);
-    return [
-      [brl(inbound), "Entradas"],
-      [brl(outbound), "Saídas"],
-      [brl(inbound - outbound), "Saldo"],
-      [countLabel(rows.statement.length), "Lançamentos"]
-    ];
-  }
-  if (financeBook === "estoque") {
-    const lines = stockLines(rows.stock);
-    const pieces = sumBy(lines, (item) => item.quantity);
-    const grau = sumBy(lines.filter((item) => /grau/i.test(item.kind)), (item) => item.quantity);
-    const solar = sumBy(lines.filter((item) => /solar/i.test(item.kind)), (item) => item.quantity);
-    const clip = sumBy(lines.filter((item) => /clip/i.test(item.kind)), (item) => item.quantity);
-    return [
-      [countLabel(pieces), "Peças"],
-      [countLabel(grau), "Grau"],
-      [countLabel(solar), "Solar"],
-      [countLabel(clip), "Clip-on"],
-      [countLabel(pieces - grau - solar - clip), "Outros"]
-    ];
-  }
-  const waiting = rows.tasks.filter((item) => !item.done).length;
-  return [
-    [countLabel(rows.tasks.length), "Pendências"],
-    [countLabel(waiting), "Em aberto"],
-    [countLabel(rows.tasks.length - waiting), "Resolvidas"]
-  ];
-}
-
-function cardRow(cards) {
+function cardRow(cards, onClick) {
   const row = el("div", `admin-cards admin-cards-five cols-${cards.length}`);
-  cards.forEach(([value, label]) => {
-    const card = el("div", "admin-card");
+  cards.forEach(([value, label, key]) => {
+    const card = el(onClick ? "button" : "div", "admin-card");
+    if (onClick) {
+      card.type = "button";
+      if (key && financeLens === key) card.classList.add("is-on");
+      card.addEventListener("click", () => onClick(key));
+    }
     card.append(el("span", "admin-card-value", value), el("span", "admin-card-label", label));
     row.append(card);
   });
   return row;
+}
+
+function fillFinanceSection(section) {
+  const rows = financeRows();
+  const shown = narrowRows();
+  section.replaceChildren();
+  if (financeLens) {
+    const clear = el("button", "linkish", "Limpar filtro");
+    clear.type = "button";
+    clear.addEventListener("click", () => {
+      financeLens = "";
+      writeHash(true);
+      refreshFinance();
+    });
+    section.append(clear);
+  }
+  if (financeBook === "geral") {
+    const searched = {
+      ...rows,
+      sales: rows.sales.filter(financeMatch),
+      payments: rows.payments.filter(financeMatch),
+      items: rows.items.filter(financeMatch),
+      statement: rows.statement.filter(financeMatch),
+      stock: rows.stock.filter(financeMatch),
+      tasks: rows.tasks.filter(financeMatch)
+    };
+    section.append(el("h2", "", "Painel geral"), el("p", "", "Recebido menos pago é o resultado das vendas e compras. O extrato confere o banco e não entra de novo nessa conta."));
+    section.append(overviewPanel(searched));
+  } else if (financeBook === "vendas") {
+    section.append(sectionHead("Vendas", `${shown.sales.length} no período. A receber continua em aberto.`, "Nova venda", "venda"));
+    section.append(shown.sales.length ? salesTable(shown.sales) : el("p", "admin-empty", "Nenhuma venda nesse período."));
+  } else if (financeBook === "compras") {
+    section.append(sectionHead("Compras", "Pagamentos com data. Entram no resultado do período.", "Nova compra", "compra"));
+    section.append(shown.payments.length ? purchaseTable(shown.payments) : el("p", "admin-empty", "Nenhuma compra nesse período."));
+  } else if (financeBook === "itens") {
+    section.append(sectionHead("Itens de compra", "Lista detalhada, sem data. Não entra no resultado para não contar duas vezes.", "Novo item", "item"));
+    section.append(shown.items.length ? purchaseTable(shown.items) : el("p", "admin-empty", "Nenhum item."));
+  } else if (financeBook === "extrato") {
+    section.append(sectionHead("Extrato", "Conferência do banco. Não soma de novo nas vendas.", "Novo lançamento", "extrato"));
+    section.append(shown.statement.length ? statementTable(shown.statement) : el("p", "admin-empty", "Nenhum lançamento nesse período."));
+  } else if (financeBook === "estoque") {
+    section.append(sectionHead("Estoque", "Contagem da planilha, não a quantidade de cada armação.", "Nova contagem", "estoque"));
+    section.append(stockTable(shown.stock));
+  } else if (financeBook === "pendencias") {
+    const open = shown.tasks.filter((task) => !task.done).length;
+    section.append(sectionHead("Pendências", `${open} em aberto.`, "Nova pendência", "pendencia"));
+    section.append(taskTable(shown.tasks));
+  } else {
+    section.append(el("h2", "", "Clientes"), el("p", "", "Quem já comprou, agrupado pelo WhatsApp ou pelo nome."));
+    section.append(shown.customers.length ? customerTable(shown.customers) : el("p", "admin-empty", "Nenhum cliente com essa busca."));
+  }
+  if (financeStatus && financeBook !== "clientes") section.append(el("p", "admin-status", financeStatus));
+}
+
+function sectionHead(title, copy, action, kind) {
+  const head = el("div");
+  head.append(el("h2", "", title), el("p", "", copy));
+  const button = el("button", "btn btn-dark", action);
+  button.type = "button";
+  button.addEventListener("click", () => beginCreate(kind));
+  head.append(button);
+  return head;
 }
 
 function overviewPanel(rows) {
@@ -840,61 +1748,32 @@ function overviewPanel(rows) {
   const clip = sumBy(lines.filter((item) => /clip/i.test(item.kind)), (item) => item.quantity);
   const waiting = rows.tasks.filter((item) => !item.done).length;
   const blocks = [
-    ["Vendas", [
-      [countLabel(rows.sales.length), "Vendas"],
-      [brl(sold), "Vendido"],
-      [brl(received), "Recebido"],
-      [brl(open), "A receber"],
-      [brl(fees), "Taxa"]
-    ]],
-    ["Gastos", [
-      [brl(paid), "Pago"],
-      [brl(taxes), "Impostos"],
-      [brl(fixed), "Custos fixos"],
-      [brl(paid - taxes - fixed), "Demais"]
-    ], "Impostos e custos fixos são as compras lançadas com essa categoria."],
-    ["Resultado", [
-      [brl(received), "Recebido"],
-      [brl(paid), "Pago"],
-      [brl(received - paid), "Resultado"]
-    ]],
-    ["Itens de compra", [
-      [countLabel(rows.items.length), "Itens"],
-      [brl(sumBy(rows.items, (item) => item.total)), "Total"],
-      [countLabel(sumBy(rows.items, (item) => item.quantity)), "Unidades"]
-    ], "Lista sem data. Não entra no resultado."],
-    ["Extrato", [
-      [brl(inbound), "Entradas"],
-      [brl(outbound), "Saídas"],
-      [brl(inbound - outbound), "Saldo"],
-      [countLabel(rows.statement.length), "Lançamentos"]
-    ]],
-    ["Estoque", [
-      [countLabel(pieces), "Peças"],
-      [countLabel(grau), "Grau"],
-      [countLabel(solar), "Solar"],
-      [countLabel(clip), "Clip-on"],
-      [countLabel(pieces - grau - solar - clip), "Outros"]
-    ]],
-    ["Pendências", [
-      [countLabel(rows.tasks.length), "Pendências"],
-      [countLabel(waiting), "Em aberto"],
-      [countLabel(rows.tasks.length - waiting), "Resolvidas"]
-    ]]
+    ["Vendas", [[countLabel(rows.sales.length), "Vendas", () => openFinanceBook("vendas")], [brl(sold), "Vendido", () => openFinanceBook("vendas")], [brl(received), "Recebido", () => openFinanceBook("vendas")], [brl(open), "A receber", () => openFinanceBook("vendas", "a-receber")], [brl(fees), "Taxa", () => openFinanceBook("vendas")]]],
+    ["Gastos", [[brl(paid), "Pago", () => openFinanceBook("compras")], [brl(taxes), "Impostos", () => openFinanceBook("compras", "imposto")], [brl(fixed), "Custos fixos", () => openFinanceBook("compras", "fixo")], [brl(paid - taxes - fixed), "Demais", () => openFinanceBook("compras", "outro")]], "Impostos e custos fixos são as compras lançadas com essa categoria."],
+    ["Resultado", [[brl(received), "Recebido"], [brl(paid), "Pago"], [brl(received - paid), "Resultado"]]],
+    ["Itens de compra", [[countLabel(rows.items.length), "Itens", () => openFinanceBook("itens")], [brl(sumBy(rows.items, (item) => item.total)), "Total", () => openFinanceBook("itens")], [countLabel(sumBy(rows.items, (item) => item.quantity)), "Unidades", () => openFinanceBook("itens")]], "Lista sem data. Não entra no resultado."],
+    ["Extrato", [[brl(inbound), "Entradas", () => openFinanceBook("extrato", "entrada")], [brl(outbound), "Saídas", () => openFinanceBook("extrato", "saida")], [brl(inbound - outbound), "Saldo", () => openFinanceBook("extrato")], [countLabel(rows.statement.length), "Lançamentos", () => openFinanceBook("extrato")]]],
+    ["Estoque", [[countLabel(pieces), "Peças", () => openFinanceBook("estoque")], [countLabel(grau), "Grau", () => openFinanceBook("estoque")], [countLabel(solar), "Solar", () => openFinanceBook("estoque")], [countLabel(clip), "Clip-on", () => openFinanceBook("estoque")], [countLabel(pieces - grau - solar - clip), "Outros", () => openFinanceBook("estoque")]]],
+    ["Pendências", [[countLabel(rows.tasks.length), "Pendências", () => openFinanceBook("pendencias")], [countLabel(waiting), "Em aberto", () => openFinanceBook("pendencias", "aberto")], [countLabel(rows.tasks.length - waiting), "Resolvidas", () => openFinanceBook("pendencias")]]]
   ];
   blocks.forEach(([title, cards, note]) => {
     const block = el("div", "admin-block");
     block.append(el("h3", "", title));
     if (note) block.append(el("p", "", note));
-    block.append(cardRow(cards));
+    const row = el("div", `admin-cards admin-cards-five cols-${cards.length}`);
+    cards.forEach(([value, label, onClick]) => {
+      const card = el(onClick ? "button" : "div", "admin-card");
+      if (onClick) {
+        card.type = "button";
+        card.addEventListener("click", onClick);
+      }
+      card.append(el("span", "admin-card-value", value), el("span", "admin-card-label", label));
+      row.append(card);
+    });
+    block.append(row);
     wrap.append(block);
   });
   return wrap;
-}
-
-function showDay(value) {
-  const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  return match ? `${match[3]}/${match[2]}/${match[1]}` : "—";
 }
 
 function financeTable(headers, records, fill) {
@@ -924,112 +1803,6 @@ function cellMoney(value) {
   return cell;
 }
 
-async function reloadFinance(next) {
-  finance = next;
-  financeDraft = null;
-  paint();
-}
-
-function paintFinance() {
-  const pageScroll = window.scrollY;
-  const rows = financeView();
-  const totals = financeCards(rows);
-  const shell = frame("Financeiro", "Vendas, compras e o que a planilha já tinha. A exportação sai em Excel.");
-  const tools = el("div", "admin-tools");
-  const month = document.createElement("select");
-  rows.months.forEach((value) => month.append(new Option(value === "tudo" ? "Tudo" : value, value)));
-  if (!rows.months.includes(financeMonth)) financeMonth = "tudo";
-  month.value = financeMonth;
-  month.addEventListener("change", () => {
-    financeMonth = month.value;
-    paint();
-  });
-  const books = el("div", "admin-books");
-  [
-    ["geral", "Geral"],
-    ["vendas", "Vendas"],
-    ["compras", "Compras"],
-    ["itens", "Itens"],
-    ["extrato", "Extrato"],
-    ["estoque", "Estoque"],
-    ["pendencias", "Pendências"]
-  ].forEach(([key, label]) => {
-    books.append(viewButton(label, financeBook === key, () => {
-      financeBook = key;
-      financeDraft = null;
-      financeStatus = "";
-      paint();
-    }));
-  });
-  const download = el("button", "btn btn-line", "Exportar Excel");
-  download.type = "button";
-  download.addEventListener("click", exportFinance);
-  tools.append(month, books, download);
-
-  const cards = financeBook === "geral" ? null : cardRow(totals);
-
-  const section = el("section", "admin-section");
-  if (!finance) {
-    section.append(el("p", "", "Não consegui abrir o financeiro."));
-  } else if (financeBook === "geral") {
-    section.append(el("h2", "", "Painel geral"), el("p", "", "Todos os números do período. Estoque e pendências são a situação atual."));
-    section.append(overviewPanel(rows));
-  } else if (financeBook === "vendas") {
-    section.append(el("h2", "", "Vendas"), el("p", "", `${rows.sales.length} no período. A receber continua em aberto.`));
-    section.append(rows.sales.length ? salesTable(rows.sales) : el("p", "admin-empty", "Nenhuma venda nesse período."));
-    section.append(saleForm());
-  } else if (financeBook === "compras") {
-    section.append(el("h2", "", "Compras"), el("p", "", "Pagamentos com data. Entram no resultado do período."));
-    section.append(rows.payments.length ? purchaseTable(rows.payments) : el("p", "admin-empty", "Nenhuma compra nesse período."));
-    section.append(purchaseForm());
-  } else if (financeBook === "itens") {
-    section.append(el("h2", "", "Itens de compra"), el("p", "", "Lista detalhada, sem data. Não entra no resultado para não contar duas vezes."));
-    section.append(rows.items.length ? purchaseTable(rows.items) : el("p", "admin-empty", "Nenhum item."));
-    section.append(purchaseForm("item"));
-  } else if (financeBook === "extrato") {
-    section.append(el("h2", "", "Extrato"), el("p", "", "Conferência do banco. Não soma de novo nas vendas."));
-    section.append(rows.statement.length ? statementTable(rows.statement) : el("p", "admin-empty", "Nenhum lançamento nesse período."));
-    section.append(statementForm());
-  } else if (financeBook === "estoque") {
-    section.append(el("h2", "", "Estoque"), el("p", "", "Contagem da planilha, não a quantidade de cada armação."));
-    section.append(stockTable(rows.stock));
-    section.append(stockForm());
-  } else {
-    const open = rows.tasks.filter((task) => !task.done).length;
-    section.append(el("h2", "", "Pendências"), el("p", "", `${open} em aberto.`));
-    section.append(taskTable(rows.tasks));
-    section.append(taskForm());
-  }
-  if (financeStatus) section.append(el("p", "admin-status", financeStatus));
-  shell.append(tools);
-  if (cards) shell.append(cards);
-  shell.append(section);
-  root.replaceChildren(shell);
-  if (pageScroll) window.scrollTo(0, pageScroll);
-}
-
-function isLaboratory(item) {
-  const kind = String(item.item || "").toLowerCase();
-  const reference = String(item.reference || "").toLowerCase();
-  if (/solimax|espace|essilor|zeiss|hoya/.test(reference)) return true;
-  return /^lente\b|adapta/.test(kind);
-}
-
-function saleParts(sale) {
-  const frames = [];
-  const labs = [];
-  for (const item of sale.items || []) {
-    if (isLaboratory(item)) {
-      const label = [item.reference || item.item, item.color].filter(Boolean).join(" ");
-      if (label) labs.push(label);
-      continue;
-    }
-    if (!item.reference) continue;
-    frames.push([item.reference, item.color].filter(Boolean).join(" "));
-  }
-  return { reference: frames.join("\n"), laboratory: labs.join("\n") };
-}
-
 function cellLines(value) {
   const cell = document.createElement("td");
   cell.className = "lines";
@@ -1043,31 +1816,40 @@ function salesTable(records) {
     if (sale.status === "a-pagar") tr.className = "admin-due";
     if (financeDraft && financeDraft.id === sale.id) tr.classList.add("admin-editing");
     const parts = saleParts(sale);
-    tr.append(
-      cellText(showDay(sale.date)),
-      cellText(sale.customer),
-      cellLines(parts.reference),
-      cellLines(parts.laboratory),
-      cellText(sale.payment),
-      cellMoney(sale.gross),
-      cellMoney(sale.status === "a-pagar" ? null : sale.received)
-    );
+    tr.append(cellText(showDay(sale.date)), cellText(sale.customer), cellLines(parts.reference), cellLines(parts.laboratory), cellText(sale.payment), cellMoney(sale.gross), cellMoney(sale.status === "a-pagar" ? null : sale.received));
     tr.append(actionCell(() => beginEdit("venda", sale), () => removeEntry(`/api/admin/finance/sales/${encodeURIComponent(sale.id)}`)));
     return tr;
   });
 }
 
 function purchaseTable(records) {
-  return financeTable(["Data", "Categoria", "Descrição", "Total", "Pagamento", ""], records, (purchase) => {
+  const items = records.some((record) => record.source === "item");
+  const headers = items
+    ? ["", "Descrição", "Categoria", "Qtd", "Preço un", "Total", ""]
+    : ["Data", "Categoria", "Descrição", "Qtd", "Preço un", "Total", "Pagamento", ""];
+  return financeTable(headers, records, (purchase) => {
     const tr = document.createElement("tr");
     if (financeDraft && financeDraft.id === purchase.id) tr.classList.add("admin-editing");
     const who = [purchase.supplier, purchase.description].filter(Boolean).join(" · ");
-    const payment = purchase.installments ? `${purchase.payment} · ${purchase.installments}x` : purchase.payment;
-    tr.append(cellText(purchase.date ? showDay(purchase.date) : ""), cellText(purchase.category), cellText(who), cellMoney(purchase.total), cellText(payment));
-    tr.append(actionCell(
-      () => beginEdit(purchase.source === "item" ? "item" : "compra", purchase),
-      () => removeEntry(`/api/admin/finance/purchases/${encodeURIComponent(purchase.id)}`)
-    ));
+    if (items) {
+      const box = document.createElement("td");
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.checked = purchase.checked === true;
+      input.title = "Conferido";
+      input.addEventListener("change", () => toggleChecked(purchase, input.checked));
+      box.append(input);
+      tr.append(box);
+    } else tr.append(cellText(purchase.date ? showDay(purchase.date) : ""));
+    tr.append(cellText(items ? who : purchase.category), cellText(items ? purchase.category : who));
+    const qty = document.createElement("td");
+    qty.textContent = showQty(purchase.quantity);
+    tr.append(qty, cellMoney(purchase.unit), cellMoney(purchase.total));
+    if (!items) {
+      const payment = purchase.installments ? `${purchase.payment || ""} · ${purchase.installments}x` : purchase.payment;
+      tr.append(cellText(payment));
+    }
+    tr.append(actionCell(() => beginEdit(purchase.source === "item" ? "item" : "compra", purchase), () => removeEntry(`/api/admin/finance/purchases/${encodeURIComponent(purchase.id)}`)));
     return tr;
   });
 }
@@ -1083,13 +1865,13 @@ function statementTable(records) {
 }
 
 function stockTable(records) {
-  return financeTable(["Referência", "Item", "Qtd", "Público", "Material", "Tipo", ""], records, (line) => {
+  return financeTable(["Contagem", "Item", "Qtd", "Público", "Material", "Tipo", ""], records, (line) => {
     const tr = document.createElement("tr");
     if (financeDraft && financeDraft.id === line.id) tr.classList.add("admin-editing");
     const qty = document.createElement("td");
     qty.className = "num";
     qty.textContent = countLabel(line.quantity);
-    tr.append(cellText(line.snapshot), cellText(line.item), qty, cellText(line.audience), cellText(line.material), cellText(line.kind || line.note));
+    tr.append(cellText(showDay(line.snapshot) === "—" ? line.snapshot : showDay(line.snapshot)), cellText(line.item), qty, cellText(line.audience), cellText(line.material), cellText(line.kind || line.note));
     tr.append(actionCell(() => beginEdit("estoque", line), () => removeEntry(`/api/admin/finance/stock/${encodeURIComponent(line.id)}`)));
     return tr;
   });
@@ -1111,6 +1893,16 @@ function taskTable(records) {
   });
 }
 
+function customerTable(records) {
+  return financeTable(["Nome", "WhatsApp", "Compras", "Total", "A receber"], records, (customer) => {
+    const tr = document.createElement("tr");
+    if (customer.key === customerKey) tr.classList.add("admin-editing");
+    tr.append(cellText(customer.name), cellText(customer.whatsapp), cellText(countLabel(customer.sales.length)), cellMoney(customer.total), cellMoney(customer.open));
+    tr.addEventListener("click", () => openCustomer(customer.key));
+    return tr;
+  });
+}
+
 function actionCell(onEdit, onDelete) {
   const cell = document.createElement("td");
   cell.className = "admin-actions";
@@ -1125,16 +1917,561 @@ function actionCell(onEdit, onDelete) {
 }
 
 function beginEdit(kind, record) {
-  financeDraft = JSON.parse(JSON.stringify(record));
+  financeDraft = clone(record);
   financeDraft.kind = kind;
+  financeDraft.fresh = false;
+  customerKey = "";
   financeStatus = "";
-  paint();
-  const form = document.querySelector(".admin-finance-form");
-  if (form) form.scrollIntoView({ block: "start" });
+  financeStamp = "";
+  writeHash(false);
+  refreshFinance();
 }
 
-function editing(kind) {
-  return financeDraft && financeDraft.kind === kind ? financeDraft : null;
+function beginCreate(kind) {
+  financeDraft = { kind, fresh: true };
+  customerKey = "";
+  financeStatus = "";
+  financeStamp = "";
+  writeHash(false);
+  refreshFinance();
+}
+
+function openCustomer(key) {
+  customerKey = key;
+  financeDraft = null;
+  financeStamp = "";
+  writeHash(false);
+  refreshFinance();
+}
+
+function drawerStamp() {
+  if (financeBook === "clientes") return customerKey || "";
+  if (!financeDraft) return "";
+  return `${financeDraft.kind}|${financeDraft.id || "nova"}|${financeDraft.orderNsu || ""}|${financeDraft.customer || ""}`;
+}
+
+function syncFinanceDrawer() {
+  const drawer = document.querySelector(".admin-drawer");
+  const split = document.querySelector(".admin-split");
+  if (!drawer) return;
+  const stamp = drawerStamp();
+  const open = Boolean(stamp);
+  if (split) split.classList.toggle("no-drawer", !open);
+  drawer.classList.toggle("is-open", open);
+  drawer.hidden = !open;
+  if (!open) {
+    financeStamp = "";
+    drawer.replaceChildren();
+    return;
+  }
+  if (stamp === financeStamp && drawer.childElementCount) return;
+  financeStamp = stamp;
+  drawer.replaceChildren();
+  const close = el("button", "linkish admin-close", "Fechar");
+  close.type = "button";
+  close.addEventListener("click", () => {
+    financeDraft = null;
+    customerKey = "";
+    financeStatus = "";
+    financeStamp = "";
+    writeHash(true);
+    refreshFinance();
+  });
+  drawer.append(close);
+  if (financeBook === "clientes") drawer.append(customerDetail());
+  else if (financeDraft.kind === "venda") drawer.append(saleForm());
+  else if (financeDraft.kind === "compra" || financeDraft.kind === "item") drawer.append(purchaseForm(financeDraft.kind === "item" ? "item" : "compra"));
+  else if (financeDraft.kind === "extrato") drawer.append(statementForm());
+  else if (financeDraft.kind === "estoque") drawer.append(stockForm());
+  else if (financeDraft.kind === "pendencia") drawer.append(taskForm());
+}
+
+function customerDetail() {
+  const customer = customers().find((item) => item.key === customerKey);
+  const wrap = el("div");
+  if (!customer) {
+    wrap.append(el("h2", "", "Cliente"), el("p", "", "Não encontrei esse cliente."));
+    return wrap;
+  }
+  wrap.append(el("h2", "", customer.name), el("p", "admin-meta", [customer.whatsapp, customer.email, customer.address].filter(Boolean).join(" · ") || "Sem contato além do nome."));
+  if (customer.doctor) wrap.append(el("p", "", `Médico: ${customer.doctor}`));
+  const purchases = customer.sales.length;
+  wrap.append(el("p", "", `${purchases === 1 ? "1 compra" : `${countLabel(purchases)} compras`} · ${brl(customer.total)} · a receber ${brl(customer.open)}`));
+  const sell = el("button", "btn btn-dark", "Nova venda");
+  sell.type = "button";
+  sell.addEventListener("click", () => {
+    view = "financeiro";
+    financeBook = "vendas";
+    financeDraft = draftFromCustomer(customer.name);
+    customerKey = "";
+    financeStamp = "";
+    writeHash(false);
+    paint(true);
+  });
+  wrap.append(sell);
+  customer.sales.slice().reverse().forEach((sale) => {
+    const button = el("button", "admin-item");
+    button.type = "button";
+    button.append(el("strong", "", showDay(sale.date)), el("span", "", `${brl(sale.gross)} · ${sale.status === "a-pagar" ? "A receber" : "Recebido"}`));
+    button.addEventListener("click", () => {
+      financeBook = "vendas";
+      financeDraft = clone(sale);
+      financeDraft.kind = "venda";
+      customerKey = "";
+      writeHash(false);
+      paint(true);
+    });
+    wrap.append(button);
+  });
+  return wrap;
+}
+
+function currentSale() {
+  return financeDraft && financeDraft.kind === "venda" && !financeDraft.fresh ? financeDraft : null;
+}
+
+function saleForm() {
+  const current = currentSale();
+  const seed = financeDraft && financeDraft.kind === "venda" ? financeDraft : {};
+  const form = el("form", "admin-finance-form");
+  form.append(el("h2", "", current ? "Editar venda" : "Nova venda"));
+  if (seed.orderNsu) form.append(el("p", "admin-note", `Pedido do site ${seed.orderNsu}. Salvar não lança de novo.`));
+  const state = {
+    date: seed.date || "",
+    place: seed.place || "",
+    customer: seed.customer || "",
+    whatsapp: seed.whatsapp || "",
+    email: seed.email || "",
+    cpf: seed.cpf || "",
+    birth: seed.birth || "",
+    address: seed.address || "",
+    doctor: seed.doctor || "",
+    payment: seed.payment || "",
+    gross: seed.gross != null ? seed.gross : "",
+    fee: seed.fee != null ? seed.fee : "",
+    note: seed.note || "",
+    status: seed.status || "recebido",
+    orderNsu: seed.orderNsu || "",
+    items: (seed.items && seed.items.length ? seed.items : [{ item: "", reference: "", color: "", price: "", discount: "" }]).map((item) => ({
+      item: item.item || "",
+      reference: item.reference || "",
+      color: item.color || "",
+      price: item.price != null ? item.price : "",
+      discount: item.discount != null ? item.discount : ""
+    }))
+  };
+  const names = document.createElement("datalist");
+  names.id = "finance-customers";
+  customers().forEach((customer) => names.append(new Option(customer.whatsapp ? `${customer.name} · ${customer.whatsapp}` : customer.name, customer.name)));
+  const codes = document.createElement("datalist");
+  codes.id = "catalog-codes";
+  products.forEach((product) => codes.append(new Option(`${product.title || product.name || product.line || ""}`.trim(), product.code)));
+  const customer = inputOf(state.customer, (value) => { state.customer = value; });
+  customer.setAttribute("list", "finance-customers");
+  customer.addEventListener("change", () => {
+    const found = customers().find((item) => item.name.toLowerCase() === customer.value.trim().toLowerCase());
+    if (!found) return;
+    state.whatsapp = found.whatsapp;
+    state.email = found.email;
+    state.cpf = found.cpf;
+    state.birth = found.birth;
+    state.address = found.address;
+    state.doctor = found.doctor;
+    form.querySelectorAll("[data-contact]").forEach((input) => {
+      input.value = state[input.dataset.contact] || "";
+    });
+  });
+  const grid = el("div", "admin-grid");
+  grid.append(
+    financeField("Data", inputOf(state.date, (value) => { state.date = value; }, "date")),
+    financeField("Nome", customer),
+    financeField("Onde entrou", inputOf(state.place, (value) => { state.place = value; })),
+    financeField("Pagamento", inputOf(state.payment, (value) => { state.payment = value; }))
+  );
+  const money = el("div", "admin-grid");
+  money.append(
+    financeField("Venda", inputOf(state.gross, (value) => { state.gross = value; }, "number")),
+    financeField("Taxa", inputOf(state.fee, (value) => { state.fee = value; }, "number")),
+    financeField("Obs", inputOf(state.note, (value) => { state.note = value; }))
+  );
+  const contact = el("details", "admin-more");
+  if (state.whatsapp || state.email || state.cpf || state.address || state.doctor) contact.open = true;
+  contact.append(el("summary", "", "Contato"));
+  const contactGrid = el("div", "admin-grid");
+  [
+    ["WhatsApp", "whatsapp", "text"],
+    ["E-mail", "email", "text"],
+    ["CPF", "cpf", "text"],
+    ["Nascimento", "birth", "date"],
+    ["Endereço", "address", "text"],
+    ["Médico", "doctor", "text"]
+  ].forEach(([label, key, type]) => {
+    const input = inputOf(state[key], (value) => { state[key] = value; }, type);
+    input.dataset.contact = key;
+    contactGrid.append(financeField(label, input));
+  });
+  contact.append(contactGrid);
+  const open = document.createElement("input");
+  open.type = "checkbox";
+  open.checked = state.status === "a-pagar";
+  open.addEventListener("change", () => { state.status = open.checked ? "a-pagar" : "recebido"; });
+  const openRow = el("label", "admin-publish");
+  openRow.append(open, document.createTextNode("Ainda não recebido"));
+  const lines = el("div", "admin-lines");
+  const kinds = document.createElement("datalist");
+  kinds.id = "finance-item-kinds";
+  ["Armação", "Lente", "Acessório", "Spray", "Estojo"].forEach((name) => kinds.append(new Option(name, name)));
+  form.append(grid, money, contact, openRow, el("p", "", "Itens desta venda. A referência da armação sugere o código do catálogo."), lines, names, codes, kinds);
+  repeatLines(lines, state.items, () => ({ item: "", reference: "", color: "", price: "", discount: "" }), (line, item) => {
+    const kind = inputOf(item.item, (value) => { item.item = value; });
+    kind.setAttribute("list", "finance-item-kinds");
+    const reference = inputOf(item.reference, (value) => { item.reference = value; });
+    reference.setAttribute("list", "catalog-codes");
+    const warn = el("p", "admin-warn", "");
+    const check = () => {
+      const code = clean(reference.value).toUpperCase();
+      if (!code || isLaboratory(item)) {
+        warn.textContent = "";
+        return;
+      }
+      warn.textContent = products.some((product) => product.code.toUpperCase() === code) ? "" : "Esse código não está no catálogo.";
+    };
+    reference.addEventListener("input", check);
+    kind.addEventListener("input", check);
+    const referenceField = financeField("Referência", reference);
+    referenceField.append(warn);
+    line.append(financeField("Item", kind), referenceField, financeField("Cor", inputOf(item.color, (value) => { item.color = value; })), financeField("Preço", inputOf(item.price, (value) => { item.price = value; }, "number")), financeField("Desconto", inputOf(item.discount, (value) => { item.discount = value; }, "number")));
+    check();
+  });
+  const { row, save } = formButtons(current ? "Guardar venda" : "Lançar venda");
+  form.append(row);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    save.disabled = true;
+    try {
+      const payload = await api("/api/admin/finance/sales", {
+        method: "POST",
+        body: JSON.stringify({
+          id: current ? current.id : undefined,
+          date: state.date,
+          place: state.place,
+          customer: state.customer,
+          whatsapp: state.whatsapp,
+          email: state.email,
+          cpf: state.cpf,
+          birth: state.birth,
+          address: state.address,
+          doctor: state.doctor,
+          payment: state.payment,
+          gross: Number(state.gross || 0),
+          fee: Number(state.fee || 0),
+          note: state.note,
+          status: state.status,
+          orderNsu: state.orderNsu,
+          items: state.items.filter((item) => item.item || item.reference).map((item) => ({
+            item: item.item,
+            reference: item.reference,
+            color: item.color,
+            price: Number(item.price || 0),
+            discount: Number(item.discount || 0),
+            note: ""
+          }))
+        })
+      });
+      finance = payload.finance;
+      financeDraft = null;
+      financeStatus = current ? "Venda atualizada." : "Venda lançada.";
+      financeStamp = "";
+      writeHash(true);
+      refreshFinance();
+    } catch (error) {
+      showFinanceError(error.message);
+      save.disabled = false;
+    }
+  });
+  return form;
+}
+
+function showFinanceError(message) {
+  financeStatus = message;
+  let node = document.querySelector(".admin-drawer .admin-status");
+  if (!node) {
+    node = el("p", "admin-status");
+    document.querySelector(".admin-drawer")?.append(node);
+  }
+  if (node) node.textContent = message;
+}
+
+function categoryInput(row) {
+  const input = inputOf(row.category, (value) => { row.category = value; });
+  input.setAttribute("list", "finance-categories");
+  return input;
+}
+
+function attachCategories(form) {
+  const list = document.createElement("datalist");
+  list.id = "finance-categories";
+  const known = ["Imposto", "Custo fixo", "Armação", "Lente", "Acessórios", "Mobiliário", "Uso da ótica/Oficina", "Lojinha"];
+  const current = ((finance && finance.purchases) || []).map((item) => item.category).filter(Boolean);
+  [...new Set([...known, ...current])].sort((a, b) => a.localeCompare(b, "pt")).forEach((name) => list.append(new Option(name, name)));
+  form.append(list);
+}
+
+function purchaseForm(kind) {
+  const source = kind === "item" ? "item" : "pagamento";
+  const current = financeDraft && financeDraft.kind === (kind === "item" ? "item" : "compra") && !financeDraft.fresh ? financeDraft : null;
+  const form = el("form", "admin-finance-form");
+  form.append(el("h2", "", current ? (source === "item" ? "Editar item" : "Editar compra") : (source === "item" ? "Novo item" : "Nova compra")));
+  const seed = current ? purchaseState(current) : blankPurchase();
+  const rows = [seed];
+  attachCategories(form);
+  const lines = el("div", "admin-lines");
+  form.append(el("p", "", source === "item" ? "Cada linha é um item. Dá para lançar vários de uma vez." : "Cada linha é um pagamento. Dá para lançar vários de uma vez."), lines);
+  repeatLines(lines, rows, blankPurchase, (line, row) => {
+    const fields = [];
+    if (source !== "item") fields.push(financeField("Data", inputOf(row.date, (value) => { row.date = value; }, "date")));
+    fields.push(
+      financeField("Descrição", inputOf(row.description, (value) => { row.description = value; })),
+      financeField("Categoria", categoryInput(row)),
+      financeField("Fornecedor", inputOf(row.supplier, (value) => { row.supplier = value; })),
+      financeField("Quantidade", inputOf(row.quantity, (value) => { row.quantity = value; }, "number")),
+      financeField("Preço un", inputOf(row.unit, (value) => { row.unit = value; }, "number")),
+      financeField("Total", inputOf(row.total, (value) => { row.total = value; }, "number"))
+    );
+    if (source !== "item") {
+      fields.push(financeField("Pagamento", inputOf(row.payment, (value) => { row.payment = value; })), financeField("Parcelas", inputOf(row.installments, (value) => { row.installments = value; }, "number")));
+    }
+    fields.push(financeField("Obs", inputOf(row.note, (value) => { row.note = value; })));
+    line.append(...fields);
+  }, (previous) => ({ ...blankPurchase(), date: previous.date, supplier: previous.supplier, payment: previous.payment, category: previous.category }));
+  const { row, save } = formButtons(current ? "Guardar" : (source === "item" ? "Lançar item" : "Lançar compra"));
+  form.append(row);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    save.disabled = true;
+    const filled = rows.filter((entry, index) => index === 0 || entry.description || entry.total);
+    try {
+      const payload = await api("/api/admin/finance/purchases", {
+        method: "POST",
+        body: JSON.stringify({
+          batch: filled.map((entry, index) => ({
+            id: index === 0 && current ? current.id : undefined,
+            source,
+            date: entry.date,
+            supplier: entry.supplier,
+            description: entry.description,
+            category: entry.category,
+            quantity: numOrNull(entry.quantity),
+            unit: numOrNull(entry.unit),
+            total: Number(entry.total || 0),
+            payment: entry.payment,
+            installments: numOrNull(entry.installments),
+            note: entry.note,
+            checked: index === 0 && current ? current.checked === true : false
+          }))
+        })
+      });
+      finance = payload.finance;
+      financeDraft = null;
+      financeStatus = current ? "Atualizado." : (filled.length > 1 ? `${filled.length} lançados.` : (source === "item" ? "Item lançado." : "Compra lançada."));
+      financeStamp = "";
+      writeHash(true);
+      refreshFinance();
+    } catch (error) {
+      showFinanceError(error.message);
+      save.disabled = false;
+    }
+  });
+  return form;
+}
+
+function blankPurchase() {
+  return { date: "", supplier: "", description: "", category: "", quantity: "", unit: "", total: "", payment: "", installments: "", note: "" };
+}
+
+function purchaseState(record) {
+  return {
+    date: record.date || "",
+    supplier: record.supplier || "",
+    description: record.description || "",
+    category: record.category || "",
+    quantity: record.quantity == null ? "" : record.quantity,
+    unit: record.unit == null ? "" : record.unit,
+    total: record.total == null ? "" : record.total,
+    payment: record.payment || "",
+    installments: record.installments == null ? "" : record.installments,
+    note: record.note || ""
+  };
+}
+
+function statementForm() {
+  const current = financeDraft && financeDraft.kind === "extrato" && !financeDraft.fresh ? financeDraft : null;
+  const form = el("form", "admin-finance-form");
+  form.append(el("h2", "", current ? "Editar lançamento" : "Novo lançamento"));
+  const rows = [current ? {
+    date: current.date || "",
+    direction: current.direction || "Saída",
+    place: current.place || current.description || "",
+    amount: current.amount == null ? "" : current.amount,
+    note: current.note || "",
+    side: current.side || ""
+  } : { date: "", direction: "Saída", place: "", amount: "", note: "", side: "" }];
+  const lines = el("div", "admin-lines");
+  form.append(el("p", "", "Cada linha é um movimento. Dá para lançar vários de uma vez."), lines);
+  repeatLines(lines, rows, () => ({ date: "", direction: "Saída", place: "", amount: "", note: "", side: "" }), (line, row) => {
+    const direction = document.createElement("select");
+    direction.append(new Option("Saída", "Saída"), new Option("Entrada", "Entrada"));
+    direction.value = row.direction || "Saída";
+    direction.addEventListener("change", () => { row.direction = direction.value; });
+    line.append(
+      financeField("Data", inputOf(row.date, (value) => { row.date = value; }, "date")),
+      financeField("Direção", direction),
+      financeField("Onde", inputOf(row.place, (value) => { row.place = value; })),
+      financeField("Valor", inputOf(row.amount, (value) => { row.amount = value; }, "number")),
+      financeField("Obs", inputOf(row.note, (value) => { row.note = value; }))
+    );
+  }, (previous) => ({ date: previous.date, direction: previous.direction, place: "", amount: "", note: "", side: "" }));
+  const { row, save } = formButtons(current ? "Guardar lançamento" : "Lançar no extrato");
+  form.append(row);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    save.disabled = true;
+    const filled = rows.filter((entry, index) => index === 0 || entry.place || entry.amount);
+    try {
+      const payload = await api("/api/admin/finance/statements", {
+        method: "POST",
+        body: JSON.stringify({
+          batch: filled.map((entry, index) => ({
+            id: index === 0 && current ? current.id : undefined,
+            date: entry.date,
+            direction: entry.direction,
+            place: entry.place,
+            amount: Number(entry.amount || 0),
+            note: entry.note,
+            side: index === 0 && current ? current.side : undefined
+          }))
+        })
+      });
+      finance = payload.finance;
+      financeDraft = null;
+      financeStatus = current ? "Lançamento atualizado." : (filled.length > 1 ? `${filled.length} lançamentos no extrato.` : "Lançamento no extrato.");
+      financeStamp = "";
+      writeHash(true);
+      refreshFinance();
+    } catch (error) {
+      showFinanceError(error.message);
+      save.disabled = false;
+    }
+  });
+  return form;
+}
+
+function latestCountDate() {
+  const stock = (finance && finance.stock) || [];
+  const dated = [...new Set(stock.map((item) => item.snapshot).filter((value) => /^\d{4}-\d{2}-\d{2}$/.test(value)))].sort();
+  if (dated.length) return dated[dated.length - 1];
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+function stockForm() {
+  const current = financeDraft && financeDraft.kind === "estoque" && !financeDraft.fresh ? financeDraft : null;
+  const form = el("form", "admin-finance-form");
+  form.append(el("h2", "", current ? "Editar contagem" : "Nova contagem"));
+  const rows = [current ? {
+    snapshot: current.snapshot || "",
+    item: current.item || "",
+    quantity: current.quantity == null ? "" : current.quantity,
+    audience: current.audience || "",
+    material: current.material || "",
+    kind: current.kind || ""
+  } : { snapshot: latestCountDate(), item: "", quantity: "", audience: "", material: "", kind: "" }];
+  const lines = el("div", "admin-lines");
+  form.append(el("p", "", "Cada linha é um item da contagem. Dá para lançar vários de uma vez."), lines);
+  repeatLines(lines, rows, () => ({ snapshot: rows[0] ? rows[0].snapshot : latestCountDate(), item: "", quantity: "", audience: "", material: "", kind: "" }), (line, row) => {
+    line.append(
+      financeField("Contagem", inputOf(row.snapshot, (value) => { row.snapshot = value; }, /^\d{4}-\d{2}-\d{2}$/.test(row.snapshot) || !row.snapshot ? "date" : "text")),
+      financeField("Item", inputOf(row.item, (value) => { row.item = value; })),
+      financeField("Quantidade", inputOf(row.quantity, (value) => { row.quantity = value; }, "number")),
+      financeField("Público", inputOf(row.audience, (value) => { row.audience = value; })),
+      financeField("Material", inputOf(row.material, (value) => { row.material = value; })),
+      financeField("Tipo", inputOf(row.kind, (value) => { row.kind = value; }))
+    );
+  }, (previous) => ({ snapshot: previous.snapshot, item: "", quantity: "", audience: "", material: "", kind: "" }));
+  const { row, save } = formButtons(current ? "Guardar contagem" : "Lançar no estoque");
+  form.append(row);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    save.disabled = true;
+    const filled = rows.filter((entry, index) => index === 0 || entry.item);
+    try {
+      const payload = await api("/api/admin/finance/stock", {
+        method: "POST",
+        body: JSON.stringify({
+          batch: filled.map((entry, index) => ({
+            id: index === 0 && current ? current.id : undefined,
+            snapshot: entry.snapshot,
+            item: entry.item,
+            quantity: entry.quantity === "" ? 0 : Number(entry.quantity),
+            audience: entry.audience,
+            material: entry.material,
+            kind: entry.kind
+          }))
+        })
+      });
+      finance = payload.finance;
+      financeDraft = null;
+      financeStatus = current ? "Contagem atualizada." : (filled.length > 1 ? `${filled.length} itens no estoque.` : "Item no estoque.");
+      financeStamp = "";
+      writeHash(true);
+      refreshFinance();
+    } catch (error) {
+      showFinanceError(error.message);
+      save.disabled = false;
+    }
+  });
+  return form;
+}
+
+function taskForm() {
+  const current = financeDraft && financeDraft.kind === "pendencia" && !financeDraft.fresh ? financeDraft : null;
+  const form = el("form", "admin-finance-form");
+  form.append(el("h2", "", current ? "Editar pendência" : "Nova pendência"));
+  const rows = [current ? { title: current.title || "", note: current.note || "" } : { title: "", note: "" }];
+  const lines = el("div", "admin-lines");
+  form.append(el("p", "", "Cada linha é uma pendência. Dá para lançar várias de uma vez."), lines);
+  repeatLines(lines, rows, () => ({ title: "", note: "" }), (line, row) => {
+    line.append(financeField("Pendência", inputOf(row.title, (value) => { row.title = value; })), financeField("Obs", inputOf(row.note, (value) => { row.note = value; })));
+  });
+  const { row, save } = formButtons(current ? "Guardar pendência" : "Lançar pendência");
+  form.append(row);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    save.disabled = true;
+    const filled = rows.filter((entry, index) => index === 0 || entry.title);
+    try {
+      const payload = await api("/api/admin/finance/tasks", {
+        method: "POST",
+        body: JSON.stringify({
+          batch: filled.map((entry, index) => ({
+            id: index === 0 && current ? current.id : undefined,
+            title: entry.title,
+            note: entry.note
+          }))
+        })
+      });
+      finance = payload.finance;
+      financeDraft = null;
+      financeStatus = current ? "Pendência atualizada." : (filled.length > 1 ? `${filled.length} pendências lançadas.` : "Pendência lançada.");
+      financeStamp = "";
+      writeHash(true);
+      refreshFinance();
+    } catch (error) {
+      showFinanceError(error.message);
+      save.disabled = false;
+    }
+  });
+  return form;
 }
 
 function repeatLines(host, rows, blank, draw, seed) {
@@ -1170,16 +2507,6 @@ function formButtons(label) {
   const save = el("button", "btn btn-dark", label);
   save.type = "submit";
   row.append(save);
-  if (financeDraft) {
-    const cancel = el("button", "btn btn-line", "Cancelar");
-    cancel.type = "button";
-    cancel.addEventListener("click", () => {
-      financeDraft = null;
-      financeStatus = "";
-      paint();
-    });
-    row.append(cancel);
-  }
   return { row, save };
 }
 
@@ -1203,391 +2530,19 @@ function inputOf(value, onInput, type) {
   return input;
 }
 
-function blankSaleItem() {
-  return { item: "", reference: "", color: "", price: "", discount: "" };
-}
-
-function saleItemState(item) {
-  return {
-    item: item && item.item || "",
-    reference: item && item.reference || "",
-    color: item && item.color || "",
-    price: item && item.price != null ? item.price : "",
-    discount: item && item.discount != null ? item.discount : ""
-  };
-}
-
-function saleForm() {
-  const draftSale = editing("venda");
-  const form = el("form", "admin-finance-form");
-  form.append(el("h2", "", draftSale ? "Editar venda" : "Nova venda"));
-  const state = {
-    date: draftSale ? draftSale.date : "",
-    place: draftSale ? draftSale.place : "",
-    customer: draftSale ? draftSale.customer : "",
-    payment: draftSale ? draftSale.payment : "",
-    gross: draftSale ? draftSale.gross : "",
-    fee: draftSale ? draftSale.fee : "",
-    note: draftSale ? draftSale.note : "",
-    status: draftSale ? draftSale.status : "recebido",
-    items: (draftSale && draftSale.items.length ? draftSale.items : [blankSaleItem()]).map(saleItemState)
-  };
-  const grid = el("div", "admin-grid");
-  grid.append(
-    financeField("Data", inputOf(state.date, (value) => { state.date = value; }, "date")),
-    financeField("Nome", inputOf(state.customer, (value) => { state.customer = value; })),
-    financeField("Onde entrou", inputOf(state.place, (value) => { state.place = value; })),
-    financeField("Pagamento", inputOf(state.payment, (value) => { state.payment = value; }))
-  );
-  const money = el("div", "admin-grid");
-  money.append(
-    financeField("Venda", inputOf(state.gross, (value) => { state.gross = value; }, "number")),
-    financeField("Taxa", inputOf(state.fee, (value) => { state.fee = value; }, "number")),
-    financeField("Obs", inputOf(state.note, (value) => { state.note = value; }))
-  );
-  const open = document.createElement("input");
-  open.type = "checkbox";
-  open.checked = state.status === "a-pagar";
-  open.addEventListener("change", () => { state.status = open.checked ? "a-pagar" : "recebido"; });
-  const openRow = el("label", "admin-publish");
-  openRow.append(open, document.createTextNode("Ainda não recebido"));
-  const lines = el("div", "admin-lines");
-  const kinds = document.createElement("datalist");
-  kinds.id = "finance-item-kinds";
-  ["Armação", "Lente", "Acessório", "Spray", "Estojo"].forEach((name) => kinds.append(new Option(name, name)));
-  form.append(grid, money, openRow, el("p", "", "Itens desta venda. Dá para colocar armação, lente e o que mais entrou junto."), lines, kinds);
-  repeatLines(lines, state.items, blankSaleItem, (line, item) => {
-    const kind = inputOf(item.item, (value) => { item.item = value; });
-    kind.setAttribute("list", "finance-item-kinds");
-    line.append(
-      financeField("Item", kind),
-      financeField("Referência", inputOf(item.reference, (value) => { item.reference = value; })),
-      financeField("Cor", inputOf(item.color, (value) => { item.color = value; })),
-      financeField("Preço", inputOf(item.price, (value) => { item.price = value; }, "number")),
-      financeField("Desconto", inputOf(item.discount, (value) => { item.discount = value; }, "number"))
-    );
-  });
-  const { row, save } = formButtons(draftSale ? "Guardar venda" : "Lançar venda");
-  form.append(row);
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    save.disabled = true;
-    try {
-      const payload = await api("/api/admin/finance/sales", {
-        method: "POST",
-        body: JSON.stringify({
-          id: draftSale ? draftSale.id : undefined,
-          date: state.date,
-          place: state.place,
-          customer: state.customer,
-          payment: state.payment,
-          gross: Number(state.gross || 0),
-          fee: Number(state.fee || 0),
-          note: state.note,
-          status: state.status,
-          items: state.items.filter((item) => item.item || item.reference).map((item) => ({
-            item: item.item,
-            reference: item.reference,
-            color: item.color,
-            price: Number(item.price || 0),
-            discount: Number(item.discount || 0),
-            note: ""
-          }))
-        })
-      });
-      financeStatus = draftSale ? "Venda atualizada." : "Venda lançada.";
-      await reloadFinance(payload.finance);
-    } catch (error) {
-      financeStatus = error.message;
-      paint();
-    }
-  });
-  return form;
-}
-
-function categoryInput(row) {
-  const input = inputOf(row.category, (value) => { row.category = value; });
-  input.setAttribute("list", "finance-categories");
-  return input;
-}
-
-function attachCategories(form) {
-  const list = document.createElement("datalist");
-  list.id = "finance-categories";
-  const known = ["Imposto", "Custo fixo", "Armação", "Lente", "Acessórios", "Mobiliário", "Uso da ótica/Oficina", "Lojinha"];
-  const current = ((finance && finance.purchases) || []).map((item) => item.category).filter(Boolean);
-  [...new Set([...known, ...current])].sort((a, b) => a.localeCompare(b, "pt")).forEach((name) => {
-    list.append(new Option(name, name));
-  });
-  form.append(list);
-}
-
-function blankPurchase() {
-  return { date: "", supplier: "", description: "", category: "", quantity: "", unit: "", total: "", payment: "", installments: "", note: "" };
-}
-
-function purchaseState(record) {
-  return {
-    date: record.date || "",
-    supplier: record.supplier || "",
-    description: record.description || "",
-    category: record.category || "",
-    quantity: record.quantity == null ? "" : record.quantity,
-    unit: record.unit == null ? "" : record.unit,
-    total: record.total == null ? "" : record.total,
-    payment: record.payment || "",
-    installments: record.installments == null ? "" : record.installments,
-    note: record.note || ""
-  };
-}
-
-function purchaseForm(kind) {
-  const source = kind === "item" ? "item" : "pagamento";
-  const current = editing(kind === "item" ? "item" : "compra");
-  const form = el("form", "admin-finance-form");
-  form.append(el("h2", "", current ? (source === "item" ? "Editar item" : "Editar compra") : (source === "item" ? "Novo item" : "Nova compra")));
-  const rows = [current ? purchaseState(current) : blankPurchase()];
-  attachCategories(form);
-  const lines = el("div", "admin-lines");
-  form.append(el("p", "", source === "item" ? "Cada linha é um item. Dá para lançar vários de uma vez." : "Cada linha é um pagamento. Dá para lançar vários de uma vez."), lines);
-  repeatLines(lines, rows, blankPurchase, (line, row) => {
-    const fields = [];
-    if (source !== "item") fields.push(financeField("Data", inputOf(row.date, (value) => { row.date = value; }, "date")));
-    fields.push(
-      financeField("Descrição", inputOf(row.description, (value) => { row.description = value; })),
-      financeField("Categoria", categoryInput(row)),
-      financeField("Fornecedor", inputOf(row.supplier, (value) => { row.supplier = value; })),
-      financeField("Quantidade", inputOf(row.quantity, (value) => { row.quantity = value; }, "number")),
-      financeField("Preço un", inputOf(row.unit, (value) => { row.unit = value; }, "number")),
-      financeField("Total", inputOf(row.total, (value) => { row.total = value; }, "number"))
-    );
-    if (source !== "item") {
-      fields.push(
-        financeField("Pagamento", inputOf(row.payment, (value) => { row.payment = value; })),
-        financeField("Parcelas", inputOf(row.installments, (value) => { row.installments = value; }, "number"))
-      );
-    }
-    fields.push(financeField("Obs", inputOf(row.note, (value) => { row.note = value; })));
-    line.append(...fields);
-  }, (previous) => ({ ...blankPurchase(), date: previous.date, supplier: previous.supplier, payment: previous.payment, category: previous.category }));
-  const { row, save } = formButtons(current ? "Guardar" : (source === "item" ? "Lançar item" : "Lançar compra"));
-  form.append(row);
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    save.disabled = true;
-    const filled = rows.filter((entry, index) => index === 0 || entry.description || entry.total);
-    try {
-      let payload = null;
-      for (let index = 0; index < filled.length; index += 1) {
-        const entry = filled[index];
-        payload = await api("/api/admin/finance/purchases", {
-          method: "POST",
-          body: JSON.stringify({
-            id: index === 0 && current ? current.id : undefined,
-            source,
-            date: entry.date,
-            supplier: entry.supplier,
-            description: entry.description,
-            category: entry.category,
-            quantity: numOrNull(entry.quantity),
-            unit: numOrNull(entry.unit),
-            total: Number(entry.total || 0),
-            payment: entry.payment,
-            installments: numOrNull(entry.installments),
-            note: entry.note
-          })
-        });
-      }
-      financeStatus = current ? "Atualizado." : (filled.length > 1 ? `${filled.length} lançados.` : (source === "item" ? "Item lançado." : "Compra lançada."));
-      await reloadFinance(payload.finance);
-    } catch (error) {
-      financeStatus = error.message;
-      paint();
-    }
-  });
-  return form;
-}
-
-function blankStatement() {
-  return { date: "", direction: "Saída", place: "", amount: "", note: "", side: "" };
-}
-
-function statementForm() {
-  const current = editing("extrato");
-  const form = el("form", "admin-finance-form");
-  form.append(el("h2", "", current ? "Editar lançamento" : "Novo lançamento"));
-  const rows = [current ? {
-    date: current.date || "",
-    direction: current.direction || "Saída",
-    place: current.place || current.description || "",
-    amount: current.amount == null ? "" : current.amount,
-    note: current.note || "",
-    side: current.side || ""
-  } : blankStatement()];
-  const lines = el("div", "admin-lines");
-  form.append(el("p", "", "Cada linha é um movimento. Dá para lançar vários de uma vez."), lines);
-  repeatLines(lines, rows, blankStatement, (line, row) => {
-    const direction = document.createElement("select");
-    direction.append(new Option("Saída", "Saída"), new Option("Entrada", "Entrada"));
-    direction.value = row.direction || "Saída";
-    direction.addEventListener("change", () => { row.direction = direction.value; });
-    line.append(
-      financeField("Data", inputOf(row.date, (value) => { row.date = value; }, "date")),
-      financeField("Direção", direction),
-      financeField("Onde", inputOf(row.place, (value) => { row.place = value; })),
-      financeField("Valor", inputOf(row.amount, (value) => { row.amount = value; }, "number")),
-      financeField("Obs", inputOf(row.note, (value) => { row.note = value; }))
-    );
-  }, (previous) => ({ ...blankStatement(), date: previous.date, direction: previous.direction }));
-  const { row, save } = formButtons(current ? "Guardar lançamento" : "Lançar no extrato");
-  form.append(row);
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    save.disabled = true;
-    const filled = rows.filter((entry, index) => index === 0 || entry.place || entry.amount);
-    try {
-      let payload = null;
-      for (let index = 0; index < filled.length; index += 1) {
-        const entry = filled[index];
-        payload = await api("/api/admin/finance/statements", {
-          method: "POST",
-          body: JSON.stringify({
-            id: index === 0 && current ? current.id : undefined,
-            date: entry.date,
-            direction: entry.direction,
-            place: entry.place,
-            amount: Number(entry.amount || 0),
-            note: entry.note,
-            side: index === 0 && current ? current.side : undefined
-          })
-        });
-      }
-      financeStatus = current ? "Lançamento atualizado." : (filled.length > 1 ? `${filled.length} lançamentos no extrato.` : "Lançamento no extrato.");
-      await reloadFinance(payload.finance);
-    } catch (error) {
-      financeStatus = error.message;
-      paint();
-    }
-  });
-  return form;
-}
-
-function blankStock(snapshot) {
-  return { snapshot: snapshot || latestCountDate(finance && finance.stock), item: "", quantity: "", audience: "", material: "", kind: "" };
-}
-
-function stockForm() {
-  const current = editing("estoque");
-  const form = el("form", "admin-finance-form");
-  form.append(el("h2", "", current ? "Editar contagem" : "Nova contagem"));
-  const rows = [current ? {
-    snapshot: current.snapshot || "",
-    item: current.item || "",
-    quantity: current.quantity == null ? "" : current.quantity,
-    audience: current.audience || "",
-    material: current.material || "",
-    kind: current.kind || ""
-  } : blankStock()];
-  const lines = el("div", "admin-lines");
-  form.append(el("p", "", "Cada linha é um item da contagem. Dá para lançar vários de uma vez."), lines);
-  repeatLines(lines, rows, () => blankStock(rows[0] && rows[0].snapshot), (line, row) => {
-    line.append(
-      financeField("Contagem", inputOf(row.snapshot, (value) => { row.snapshot = value; }, /^\d{4}-\d{2}-\d{2}$/.test(row.snapshot) || !row.snapshot ? "date" : "text")),
-      financeField("Item", inputOf(row.item, (value) => { row.item = value; })),
-      financeField("Quantidade", inputOf(row.quantity, (value) => { row.quantity = value; }, "number")),
-      financeField("Público", inputOf(row.audience, (value) => { row.audience = value; })),
-      financeField("Material", inputOf(row.material, (value) => { row.material = value; })),
-      financeField("Tipo", inputOf(row.kind, (value) => { row.kind = value; }))
-    );
-  }, (previous) => blankStock(previous.snapshot));
-  const { row, save } = formButtons(current ? "Guardar contagem" : "Lançar no estoque");
-  form.append(row);
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    save.disabled = true;
-    const filled = rows.filter((entry, index) => index === 0 || entry.item);
-    try {
-      let payload = null;
-      for (let index = 0; index < filled.length; index += 1) {
-        const entry = filled[index];
-        payload = await api("/api/admin/finance/stock", {
-          method: "POST",
-          body: JSON.stringify({
-            id: index === 0 && current ? current.id : undefined,
-            snapshot: entry.snapshot,
-            item: entry.item,
-            quantity: entry.quantity === "" ? 0 : Number(entry.quantity),
-            audience: entry.audience,
-            material: entry.material,
-            kind: entry.kind
-          })
-        });
-      }
-      financeStatus = current ? "Contagem atualizada." : (filled.length > 1 ? `${filled.length} itens no estoque.` : "Item no estoque.");
-      await reloadFinance(payload.finance);
-    } catch (error) {
-      financeStatus = error.message;
-      paint();
-    }
-  });
-  return form;
-}
-
-function blankTask() {
-  return { title: "", note: "" };
-}
-
-function taskForm() {
-  const current = editing("pendencia");
-  const form = el("form", "admin-finance-form");
-  form.append(el("h2", "", current ? "Editar pendência" : "Nova pendência"));
-  const rows = [current ? { title: current.title || "", note: current.note || "" } : blankTask()];
-  const lines = el("div", "admin-lines");
-  form.append(el("p", "", "Cada linha é uma pendência. Dá para lançar várias de uma vez."), lines);
-  repeatLines(lines, rows, blankTask, (line, row) => {
-    line.append(
-      financeField("Pendência", inputOf(row.title, (value) => { row.title = value; })),
-      financeField("Obs", inputOf(row.note, (value) => { row.note = value; }))
-    );
-  });
-  const { row, save } = formButtons(current ? "Guardar pendência" : "Lançar pendência");
-  form.append(row);
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    save.disabled = true;
-    const filled = rows.filter((entry, index) => index === 0 || entry.title);
-    try {
-      let payload = null;
-      for (let index = 0; index < filled.length; index += 1) {
-        const entry = filled[index];
-        payload = await api("/api/admin/finance/tasks", {
-          method: "POST",
-          body: JSON.stringify({
-            id: index === 0 && current ? current.id : undefined,
-            title: entry.title,
-            note: entry.note
-          })
-        });
-      }
-      financeStatus = current ? "Pendência atualizada." : (filled.length > 1 ? `${filled.length} pendências lançadas.` : "Pendência lançada.");
-      await reloadFinance(payload.finance);
-    } catch (error) {
-      financeStatus = error.message;
-      paint();
-    }
-  });
-  return form;
-}
-
 async function removeEntry(url) {
   if (!window.confirm("Excluir este lançamento?")) return;
   try {
     const payload = await api(url, { method: "DELETE" });
+    finance = payload.finance;
+    financeDraft = null;
     financeStatus = "Lançamento excluído.";
-    await reloadFinance(payload.finance);
+    financeStamp = "";
+    writeHash(true);
+    refreshFinance();
   } catch (error) {
     financeStatus = error.message;
-    paint();
+    refreshFinance();
   }
 }
 
@@ -1599,9 +2554,24 @@ async function toggleTask(task, done) {
     });
     finance = payload.finance;
     financeStatus = "";
+    refreshFinance();
   } catch (error) {
     financeStatus = error.message;
-    paint();
+    refreshFinance();
+  }
+}
+
+async function toggleChecked(purchase, checked) {
+  try {
+    const payload = await api("/api/admin/finance/purchases", {
+      method: "POST",
+      body: JSON.stringify({ id: purchase.id, checked })
+    });
+    finance = payload.finance;
+    refreshFinance();
+  } catch (error) {
+    financeStatus = error.message;
+    refreshFinance();
   }
 }
 
@@ -1620,31 +2590,293 @@ async function exportFinance() {
     URL.revokeObjectURL(link.href);
   } catch (error) {
     financeStatus = error.message;
-    paint();
+    refreshFinance();
   }
 }
 
-function costField() {
-  const input = document.createElement("input");
-  input.type = "number";
-  input.min = "0";
-  input.step = "0.01";
-  input.placeholder = "Só no admin";
-  input.value = draft.cost != null && draft.cost !== "" ? draft.cost : "";
-  input.addEventListener("input", () => { draft.cost = input.value === "" ? null : Number(input.value); });
-  return field("Custo", input);
+function renderOrders(main) {
+  const tools = el("div", "admin-tools");
+  const linked = orders.filter((order) => saleForOrder(order.orderNsu)).length;
+  tools.append(el("p", "admin-meta", `${countLabel(orders.length)} pedidos · ${countLabel(orders.length - linked)} sem venda`));
+  const split = el("div", "admin-split");
+  const primary = el("div", "admin-primary");
+  const section = el("section", "admin-section");
+  section.dataset.orderSection = "true";
+  primary.append(section);
+  split.append(primary, el("aside", "admin-drawer"));
+  main.append(tools, split);
+  refreshOrders();
+}
+
+function refreshOrders() {
+  const section = document.querySelector("[data-order-section]");
+  if (!section) {
+    paint(true);
+    return;
+  }
+  section.replaceChildren();
+  section.append(el("h2", "", "Pedidos"), el("p", "", "O pagamento não muda preço nem estoque. Lançar como venda leva o valor para o caixa."));
+  section.append(orders.length ? financeTable(["Data", "Armação", "Cor", "Valor", "Status", "Venda"], orders, (order) => {
+    const tr = document.createElement("tr");
+    if (order.orderNsu === orderFocus) tr.classList.add("admin-editing");
+    const sale = saleForOrder(order.orderNsu);
+    tr.append(cellText(showDay(String(order.createdAt || "").slice(0, 10))), cellText(order.code), cellText(order.color), cellMoney((Number(order.cents) || 0) / 100), cellText(order.paid ? "Pago" : "Em aberto"), cellText(sale ? "Lançada" : "—"));
+    tr.addEventListener("click", () => {
+      orderFocus = order.orderNsu;
+      writeHash(false);
+      refreshOrders();
+    });
+    return tr;
+  }) : el("p", "admin-empty", "Nenhum pagamento do site ainda."));
+  const drawer = document.querySelector(".admin-drawer");
+  const split = document.querySelector(".admin-split");
+  const order = orders.find((item) => item.orderNsu === orderFocus);
+  if (split) split.classList.toggle("no-drawer", !order);
+  if (!drawer) return;
+  drawer.hidden = !order;
+  drawer.classList.toggle("is-open", Boolean(order));
+  drawer.replaceChildren();
+  if (!order) return;
+  const sale = saleForOrder(order.orderNsu);
+  const close = el("button", "linkish admin-close", "Fechar");
+  close.type = "button";
+  close.addEventListener("click", () => {
+    orderFocus = "";
+    writeHash(true);
+    refreshOrders();
+  });
+  drawer.append(close, el("h2", "", order.code || "Pedido"), el("p", "admin-meta", order.orderNsu));
+  drawer.append(el("p", "", `${showDay(String(order.createdAt || "").slice(0, 10))} · ${order.color || "sem cor"} · ${brl((Number(order.cents) || 0) / 100)}`));
+  drawer.append(el("p", "", order.paid ? `Pago${order.method ? ` · ${order.method === "pix" ? "Pix" : "Cartão"}` : ""}` : "Ainda sem confirmação de pagamento."));
+  if (order.description) drawer.append(el("p", "", order.description));
+  if (order.receiptUrl) {
+    const receipt = el("a", "btn btn-line", "Recibo");
+    receipt.href = order.receiptUrl;
+    receipt.target = "_blank";
+    drawer.append(receipt);
+  }
+  if (sale) {
+    const open = el("button", "btn btn-dark", "Abrir venda");
+    open.type = "button";
+    open.addEventListener("click", () => {
+      view = "financeiro";
+      financeBook = "vendas";
+      financeDraft = clone(sale);
+      financeDraft.kind = "venda";
+      writeHash(false);
+      paint(true);
+    });
+    drawer.append(open);
+  } else {
+    const launch = el("button", "btn btn-dark", "Lançar como venda");
+    launch.type = "button";
+    launch.addEventListener("click", () => {
+      view = "financeiro";
+      financeBook = "vendas";
+      financeMonth = "tudo";
+      financeLens = "";
+      financeDraft = draftFromOrder(order);
+      writeHash(false);
+      paint(true);
+    });
+    drawer.append(launch);
+  }
+}
+
+function lastCampaignDay(ends) {
+  const match = String(ends || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return "";
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]) - 1);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function endsFromLastDay(day) {
+  const match = String(day || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return "";
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + 1);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}T00:00:00-03:00`;
+}
+
+function renderStore(main) {
+  if (!settingsDraft) {
+    main.append(el("p", "", "Não consegui abrir as configurações da loja."));
+    return;
+  }
+  const form = el("form", "admin-section");
+  form.append(el("h2", "", "Campanha"), el("p", "", "O site e o pagamento usam o mesmo percentual e a mesma data."));
+  const enabled = document.createElement("input");
+  enabled.type = "checkbox";
+  enabled.checked = settingsDraft.campaign.enabled !== false;
+  enabled.addEventListener("change", () => { settingsDraft.campaign.enabled = enabled.checked; });
+  const enabledRow = el("label", "admin-publish");
+  enabledRow.append(enabled, document.createTextNode("Campanha ligada"));
+  const percent = inputOf(settingsDraft.campaign.percent, (value) => { settingsDraft.campaign.percent = Number(value); }, "number");
+  const until = document.createElement("input");
+  until.type = "date";
+  until.value = lastCampaignDay(settingsDraft.campaign.ends);
+  until.addEventListener("input", () => { settingsDraft.campaign.ends = endsFromLastDay(until.value); });
+  const phrase = document.createElement("textarea");
+  phrase.rows = 3;
+  phrase.maxLength = 300;
+  phrase.value = settingsDraft.campaign.text || "";
+  phrase.addEventListener("input", () => { settingsDraft.campaign.text = phrase.value; });
+  const grid = el("div", "admin-grid");
+  grid.append(field("Desconto %", percent), field("Último dia", until));
+  form.append(enabledRow, el("p", "admin-meta", "Fora do último dia, o desconto não entra no site nem no pagamento."), grid, field("Frase no WhatsApp", phrase));
+  form.append(el("h2", "", "WhatsApp e faixa"));
+  const phone = inputOf(settingsDraft.whatsapp, (value) => { settingsDraft.whatsapp = value.replace(/\D/g, ""); });
+  const waText = document.createElement("textarea");
+  waText.rows = 2;
+  waText.maxLength = 300;
+  waText.value = settingsDraft.waText || "";
+  waText.addEventListener("input", () => { settingsDraft.waText = waText.value; });
+  const topbar = document.createElement("input");
+  topbar.maxLength = 180;
+  topbar.value = settingsDraft.topbar || "";
+  topbar.addEventListener("input", () => { settingsDraft.topbar = topbar.value; });
+  form.append(field("WhatsApp", phone), field("Frase padrão", waText), field("Faixa do topo", topbar));
+  form.append(el("h2", "", "Destaques"), el("p", "", "Até 8 armações na home, nesta ordem."));
+  const featured = el("div");
+  featured.dataset.featured = "true";
+  form.append(featured);
+  form.append(el("h2", "", "Coleções na vitrine"), el("p", "", "A ordem vira a ordem dos filtros na loja."));
+  const groups = el("div");
+  groups.dataset.groups = "true";
+  form.append(groups);
+  const actions = el("div", "admin-form-actions");
+  const save = el("button", "btn btn-dark", "Salvar loja");
+  save.type = "submit";
+  const message = el("p", "admin-status", "");
+  actions.append(save, message);
+  form.append(actions);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    save.disabled = true;
+    message.textContent = "Salvando…";
+    try {
+      const payload = await api("/api/admin/settings", { method: "PUT", body: JSON.stringify({ settings: settingsDraft }) });
+      settings = payload.settings;
+      settingsDraft = clone(settings);
+      message.textContent = "Loja atualizada.";
+      paintFeatured(featured);
+      paintGroups(groups);
+    } catch (error) {
+      message.textContent = error.message;
+    }
+    save.disabled = false;
+  });
+  main.append(form);
+  paintFeatured(featured);
+  paintGroups(groups);
+}
+
+function paintFeatured(host) {
+  host.replaceChildren();
+  settingsDraft.featured.forEach((code, index) => {
+    const row = el("div", "admin-order");
+    const select = document.createElement("select");
+    products.forEach((product) => select.append(new Option(`${product.code} · ${product.title || product.name || product.line || ""}`.trim(), product.code)));
+    if (code && ![...select.options].some((option) => option.value === code)) select.append(new Option(code, code));
+    select.value = code;
+    select.addEventListener("change", () => { settingsDraft.featured[index] = select.value; });
+    row.append(select, moveButtons(settingsDraft.featured, index, () => paintFeatured(host)));
+    const remove = el("button", "linkish", "Tirar");
+    remove.type = "button";
+    remove.addEventListener("click", () => {
+      settingsDraft.featured.splice(index, 1);
+      paintFeatured(host);
+    });
+    row.append(remove);
+    host.append(row);
+  });
+  if (settingsDraft.featured.length < 8) {
+    const add = el("button", "btn btn-line", "Adicionar destaque");
+    add.type = "button";
+    add.addEventListener("click", () => {
+      const first = products.find((product) => !settingsDraft.featured.includes(product.code));
+      if (!first) return;
+      settingsDraft.featured.push(first.code);
+      paintFeatured(host);
+    });
+    host.append(add);
+  }
+}
+
+function paintGroups(host) {
+  host.replaceChildren();
+  settingsDraft.groups.forEach((name, index) => {
+    const row = el("div", "admin-order");
+    const input = document.createElement("input");
+    input.value = name;
+    input.maxLength = 40;
+    input.addEventListener("input", () => { settingsDraft.groups[index] = input.value; });
+    row.append(input, moveButtons(settingsDraft.groups, index, () => paintGroups(host)));
+    const remove = el("button", "linkish", "Tirar");
+    remove.type = "button";
+    remove.addEventListener("click", () => {
+      settingsDraft.groups.splice(index, 1);
+      paintGroups(host);
+    });
+    row.append(remove);
+    host.append(row);
+  });
+  const missing = [...new Set(products.map(collectionName))].filter((name) => !settingsDraft.groups.includes(name));
+  if (missing.length) {
+    const select = document.createElement("select");
+    missing.forEach((name) => select.append(new Option(name, name)));
+    const add = el("button", "btn btn-line", "Incluir coleção");
+    add.type = "button";
+    add.addEventListener("click", () => {
+      settingsDraft.groups.push(select.value);
+      paintGroups(host);
+    });
+    const row = el("div", "admin-order");
+    row.append(select, add);
+    host.append(row);
+  }
+}
+
+function moveButtons(list, index, redraw) {
+  const wrap = el("span");
+  const up = el("button", "linkish", "Subir");
+  up.type = "button";
+  up.disabled = index === 0;
+  up.addEventListener("click", () => {
+    const [item] = list.splice(index, 1);
+    list.splice(index - 1, 0, item);
+    redraw();
+  });
+  const down = el("button", "linkish", "Descer");
+  down.type = "button";
+  down.disabled = index === list.length - 1;
+  down.addEventListener("click", () => {
+    const [item] = list.splice(index, 1);
+    list.splice(index + 1, 0, item);
+    redraw();
+  });
+  wrap.append(up, down);
+  return wrap;
 }
 
 async function openPanel() {
   const data = await api("/api/admin/products");
   products = data.products || [];
-  finance = await api("/api/admin/finance").catch(() => null);
-  view = "painel";
-  lens = "";
-  group = "todos";
-  query = "";
-  draft = null;
-  paint();
+  const [book, orderBook, storeSettings] = await Promise.all([
+    api("/api/admin/finance").catch(() => null),
+    api("/api/admin/orders").catch(() => ({ orders: [] })),
+    api("/api/admin/settings").catch(() => null)
+  ]);
+  finance = book;
+  orders = orderBook.orders || [];
+  settings = storeSettings ? storeSettings.settings : null;
+  settingsDraft = settings ? clone(settings) : null;
+  ready = true;
+  applyHash();
+  paint(true);
+  writeHash(true);
 }
+
+window.addEventListener("popstate", onRoute);
+window.addEventListener("hashchange", onRoute);
 
 api("/api/admin/session").then(openPanel).catch(() => paintLogin());

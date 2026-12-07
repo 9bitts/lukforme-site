@@ -1,3 +1,4 @@
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
@@ -296,10 +297,10 @@ function applyEdit(current, input) {
     group: input.group,
     category: input.category,
     name: input.name,
+    note: "note" in input ? input.note : current.note,
     published: Boolean(input.published)
   });
   next.id = current.id;
-  next.note = current.note;
   next.code = text(next.code, 40).toUpperCase();
   if (!/^[A-Z0-9][A-Z0-9-]{1,20}$/.test(next.code)) {
     throw Object.assign(new Error("O código precisa ter de 2 a 21 letras ou números."), { status: 422 });
@@ -323,6 +324,9 @@ function applyEdit(current, input) {
   if (!imageExists(next.image)) {
     throw Object.assign(new Error("A foto principal não foi encontrada."), { status: 422 });
   }
+  if (next.photos.some((item) => !imageExists(item))) {
+    throw Object.assign(new Error("Uma das fotos não foi encontrada."), { status: 422 });
+  }
   if (!next.variants.length || next.variants.length > 12) {
     throw Object.assign(new Error("A armação precisa de 1 a 12 cores."), { status: 422 });
   }
@@ -333,8 +337,11 @@ function applyEdit(current, input) {
     throw Object.assign(new Error("Uma das fotos de cor não foi encontrada."), { status: 422 });
   }
   const visible = next.variants.filter((variant) => variant.visible);
-  if (visible.length && visible.some((variant) => !variant.image)) {
+  if (next.published && visible.some((variant) => !variant.image)) {
     throw Object.assign(new Error("Cada cor que aparece na loja precisa de uma foto."), { status: 422 });
+  }
+  if (next.published && !next.image && !visible.some((variant) => variant.image)) {
+    throw Object.assign(new Error("A armação precisa de uma foto para aparecer na loja."), { status: 422 });
   }
   if (!next.image) next.image = visible[0] ? visible[0].image : (next.variants[0].image || "");
   return next;
@@ -351,6 +358,139 @@ function remove(id) {
   if (current.code) removed.codes.add(String(current.code).toLowerCase());
   writeRemoved(removed);
   return { id: current.id, code: current.code };
+}
+
+function takenCode(code, exceptId) {
+  return products.some((item) => item.id !== exceptId && item.code.toLowerCase() === String(code || "").toLowerCase());
+}
+
+function uniqueCode(base, exceptId) {
+  const root = text(base, 21).toUpperCase().replace(/[^A-Z0-9-]/g, "") || "NOVO";
+  if (!takenCode(root, exceptId)) return root.slice(0, 21);
+  for (let n = 2; n < 500; n += 1) {
+    const suffix = `-${n}`;
+    const next = `${root.slice(0, Math.max(1, 21 - suffix.length))}${suffix}`;
+    if (!takenCode(next, exceptId)) return next;
+  }
+  throw Object.assign(new Error("Não consegui um código novo."), { status: 422 });
+}
+
+function productInput(current, patch) {
+  return {
+    title: current.title,
+    subtitle: current.subtitle,
+    description: current.description,
+    price: current.price,
+    horizontal: current.horizontal,
+    bridge: current.bridge,
+    temple: current.temple,
+    image: current.image,
+    photos: current.photos,
+    cost: current.cost,
+    material: current.material,
+    shape: current.shape,
+    audience: current.audience,
+    supplier: current.supplier,
+    detail: current.detail,
+    fit: current.fit,
+    reorder: current.reorder,
+    variants: current.variants,
+    code: current.code,
+    line: current.line,
+    group: current.group,
+    category: current.category,
+    name: current.name,
+    published: current.published !== false,
+    note: current.note,
+    ...patch
+  };
+}
+
+function blankProduct(code) {
+  return {
+    id: `n-${crypto.randomBytes(4).toString("hex")}`,
+    code,
+    group: "A classificar",
+    line: "A classificar",
+    category: "A classificar",
+    name: "",
+    title: "",
+    subtitle: "",
+    description: "",
+    price: 0,
+    note: "",
+    published: false,
+    image: "",
+    photos: [],
+    cost: null,
+    material: "",
+    shape: "",
+    audience: "",
+    supplier: "",
+    detail: "",
+    fit: "",
+    reorder: "",
+    variants: [{ name: "C1", label: "", image: "", color: "#8a6844", visible: false }]
+  };
+}
+
+function create(input) {
+  const code = uniqueCode(input && input.code ? input.code : "NOVO");
+  const blank = blankProduct(code);
+  const product = applyEdit(blank, { ...blank, ...(input || {}), code, published: false });
+  products.push(product);
+  saveFile();
+  return structuredClone(product);
+}
+
+function duplicate(id) {
+  const current = products.find((item) => item.id === id);
+  if (!current) throw Object.assign(new Error("Não encontrei essa armação."), { status: 404 });
+  const copy = blankProduct(uniqueCode(current.code));
+  const product = applyEdit(copy, productInput(current, {
+    code: copy.code,
+    published: false,
+    variants: current.variants
+  }));
+  product.id = copy.id;
+  products.push(product);
+  saveFile();
+  return structuredClone(product);
+}
+
+function updateMany(ids, patch) {
+  const list = Array.isArray(ids) ? ids.map((item) => String(item || "")).filter(Boolean) : [];
+  if (!list.length) throw Object.assign(new Error("Escolha ao menos uma armação."), { status: 422 });
+  if (list.length > 200) throw Object.assign(new Error("Dá para atualizar até 200 armações por vez."), { status: 422 });
+  const source = patch && typeof patch === "object" ? patch : {};
+  const cleanPatch = {};
+  if ("published" in source) cleanPatch.published = Boolean(source.published);
+  if ("note" in source) cleanPatch.note = source.note;
+  if ("group" in source) {
+    const group = text(source.group, 40);
+    if (!group) throw Object.assign(new Error("Informe a coleção."), { status: 422 });
+    cleanPatch.group = group;
+  }
+  if (!Object.keys(cleanPatch).length) throw Object.assign(new Error("Nada para aplicar."), { status: 422 });
+  const updated = [];
+  const errors = [];
+  let changed = false;
+  for (const id of list) {
+    const index = products.findIndex((item) => item.id === id);
+    if (index < 0) {
+      errors.push({ id, error: "Não encontrei essa armação." });
+      continue;
+    }
+    try {
+      products[index] = applyEdit(products[index], productInput(products[index], cleanPatch));
+      updated.push(structuredClone(products[index]));
+      changed = true;
+    } catch (error) {
+      errors.push({ id, code: products[index].code, error: error.message });
+    }
+  }
+  if (changed) saveFile();
+  return { products: updated, errors };
 }
 
 function update(id, input) {
@@ -483,6 +623,9 @@ module.exports = {
   publicList,
   script,
   update,
+  create,
+  duplicate,
+  updateMany,
   remove,
   saveUpload,
   uploadFile,

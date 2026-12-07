@@ -7,8 +7,8 @@ const ROOT = __dirname;
 loadEnv(path.join(ROOT, ".env"));
 const store = require("./catalog-store");
 const finance = require("./finance-store");
+const settings = require("./settings-store");
 const HANDLE = "oticalukforme";
-const CAMPAIGN_END = Date.parse("2026-12-01T00:00:00-03:00");
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, "data");
 const ORDERS_FILE = path.join(DATA_DIR, "orders.jsonl");
 const ALLOWED_HOSTS = new Set(["lukforme.com", "www.lukforme.com", "lukfor.me", "www.lukfor.me", "localhost", "127.0.0.1"]);
@@ -80,6 +80,23 @@ const server = http.createServer((req, res) => {
     sendJson(res, 200, { products: store.list() });
     return;
   }
+  if (pathname === "/api/admin/products" && req.method === "POST") {
+    handleAdminCreate(req, res).catch((error) => fail(res, error));
+    return;
+  }
+  if (pathname === "/api/admin/products/bulk" && req.method === "POST") {
+    handleAdminBulk(req, res).catch((error) => fail(res, error));
+    return;
+  }
+  const adminDuplicate = pathname.match(/^\/api\/admin\/products\/([^/]+)\/duplicate$/);
+  if (adminDuplicate && req.method === "POST") {
+    try {
+      handleAdminDuplicate(req, res, decodeURIComponent(adminDuplicate[1]));
+    } catch (error) {
+      fail(res, error);
+    }
+    return;
+  }
   const adminProduct = pathname.match(/^\/api\/admin\/products\/([^/]+)$/);
   if (adminProduct && req.method === "PUT") {
     handleAdminSave(req, res, decodeURIComponent(adminProduct[1])).catch((error) => fail(res, error));
@@ -107,19 +124,33 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (pathname === "/api/admin/finance/purchases" && req.method === "POST") {
-    saveFinance(req, res, finance.savePurchase).catch((error) => fail(res, error));
+    saveFinance(req, res, finance.savePurchase, finance.savePurchases).catch((error) => fail(res, error));
     return;
   }
   if (pathname === "/api/admin/finance/statements" && req.method === "POST") {
-    saveFinance(req, res, finance.saveStatement).catch((error) => fail(res, error));
+    saveFinance(req, res, finance.saveStatement, finance.saveStatements).catch((error) => fail(res, error));
     return;
   }
   if (pathname === "/api/admin/finance/stock" && req.method === "POST") {
-    saveFinance(req, res, finance.saveStock).catch((error) => fail(res, error));
+    saveFinance(req, res, finance.saveStock, finance.saveStocks).catch((error) => fail(res, error));
     return;
   }
   if (pathname === "/api/admin/finance/tasks" && req.method === "POST") {
-    saveFinance(req, res, finance.saveTask).catch((error) => fail(res, error));
+    saveFinance(req, res, finance.saveTask, finance.saveTasks).catch((error) => fail(res, error));
+    return;
+  }
+  if (pathname === "/api/admin/orders" && req.method === "GET") {
+    if (!requireAdmin(req, res)) return;
+    sendJson(res, 200, { orders: listOrders() });
+    return;
+  }
+  if (pathname === "/api/admin/settings" && req.method === "GET") {
+    if (!requireAdmin(req, res)) return;
+    sendJson(res, 200, { settings: settings.load() });
+    return;
+  }
+  if (pathname === "/api/admin/settings" && req.method === "PUT") {
+    handleAdminSettings(req, res).catch((error) => fail(res, error));
     return;
   }
   const financeSale = pathname.match(/^\/api\/admin\/finance\/sales\/([^/]+)$/);
@@ -162,6 +193,17 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (pathname === "/js/site-settings.js") {
+    const body = Buffer.from(settings.script());
+    res.writeHead(200, {
+      ...SECURITY,
+      "Content-Type": "text/javascript; charset=utf-8",
+      "Cache-Control": "no-cache",
+      "Content-Length": body.length
+    });
+    res.end(req.method === "HEAD" ? undefined : body);
+    return;
+  }
   if (pathname === "/js/catalog-data.js") {
     const body = Buffer.from(store.script());
     res.writeHead(req.method === "HEAD" ? 200 : 200, {
@@ -257,12 +299,13 @@ function cents(price) {
 }
 
 function onSale(product) {
-  return Date.now() < CAMPAIGN_END && !product.note;
+  return settings.campaignOn() && !product.note;
 }
 
 function chargeCents(product) {
   const full = cents(product.price);
-  return onSale(product) ? Math.round(full * 0.8) : full;
+  if (!onSale(product)) return full;
+  return Math.round(full * (100 - settings.campaignPercent()) / 100);
 }
 
 function displayName(product) {
@@ -417,7 +460,7 @@ async function handleCheckout(req, res) {
   }
 
   const color = variant ? `, cor ${variant.name}` : "";
-  const promo = onSale(product) ? " Black November, 20%." : "";
+  const promo = onSale(product) ? ` Campanha, ${settings.campaignPercent()}%.` : "";
   const description = `Armação ${displayName(product)} ${product.code} (${product.category})${color}. Somente a armação, sem lente.${promo}`.slice(0, 180);
   const orderNsu = `lfm-${product.code}-${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
   const origin = publicOrigin(req);
@@ -472,7 +515,7 @@ async function handlePayment(req, res) {
     sendJson(res, 502, { error: "Não consegui confirmar o pagamento agora." });
     return;
   }
-  sendJson(res, 200, paymentView(result.data, orderNsu, body.receiptUrl || body.receipt_url));
+  sendJson(res, 200, rememberPaid(orderNsu, result.data, body.receiptUrl || body.receipt_url, "pagamento"));
 }
 
 async function handleWebhook(req, res) {
@@ -497,10 +540,39 @@ async function handleWebhook(req, res) {
     slug
   });
   if (result.ok && result.data && result.data.paid === true) {
-    const view = paymentView(result.data, orderNsu, body.receipt_url);
-    remember({ ...view, source: "webhook", paidAt: new Date().toISOString() });
+    rememberPaid(orderNsu, result.data, body.receipt_url, "webhook");
   }
   sendJson(res, 200, { ok: true });
+}
+
+function rememberPaid(orderNsu, data, receiptUrl, source) {
+  const saved = orders.get(orderNsu) || {};
+  const view = paymentView(data, orderNsu, receiptUrl);
+  if (view.paid) {
+    remember({
+      ...saved,
+      ...view,
+      createdAt: saved.createdAt || new Date().toISOString(),
+      source,
+      paidAt: saved.paidAt || new Date().toISOString()
+    });
+  }
+  return view;
+}
+
+function listOrders() {
+  return [...orders.values()].map((order) => ({
+    orderNsu: String(order.orderNsu || ""),
+    code: String(order.code || ""),
+    color: String(order.color || ""),
+    description: String(order.description || ""),
+    cents: Number(order.cents || 0),
+    createdAt: String(order.createdAt || ""),
+    paid: order.paid === true,
+    method: String(order.method || ""),
+    receiptUrl: String(order.receiptUrl || ""),
+    paidAt: String(order.paidAt || "")
+  })).filter((order) => order.orderNsu).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
 }
 
 function paymentView(data, orderNsu, receiptUrl) {
@@ -631,14 +703,67 @@ function handleAdminDelete(req, res, id) {
   sendJson(res, 200, result);
 }
 
-async function saveFinance(req, res, write) {
+async function saveFinance(req, res, write, writeMany) {
+  if (!sameSite(req)) {
+    sendJson(res, 403, { error: "Origem recusada." });
+    return;
+  }
+  if (!requireAdmin(req, res)) return;
+  const body = await readJson(req, 512 * 1024);
+  if (Array.isArray(body.batch)) {
+    if (!writeMany) {
+      sendJson(res, 422, { error: "Esse lançamento é um por vez." });
+      return;
+    }
+    sendJson(res, 200, { entries: writeMany(body.batch), finance: finance.snapshot() });
+    return;
+  }
+  sendJson(res, 200, { entry: write(body), finance: finance.snapshot() });
+}
+
+async function handleAdminCreate(req, res) {
   if (!sameSite(req)) {
     sendJson(res, 403, { error: "Origem recusada." });
     return;
   }
   if (!requireAdmin(req, res)) return;
   const body = await readJson(req, 256 * 1024);
-  sendJson(res, 200, { entry: write(body), finance: finance.snapshot() });
+  const product = store.create(body || {});
+  catalog = store.publicList();
+  sendJson(res, 200, { product });
+}
+
+function handleAdminDuplicate(req, res, id) {
+  if (!sameSite(req)) {
+    sendJson(res, 403, { error: "Origem recusada." });
+    return;
+  }
+  if (!requireAdmin(req, res)) return;
+  const product = store.duplicate(id);
+  catalog = store.publicList();
+  sendJson(res, 200, { product });
+}
+
+async function handleAdminBulk(req, res) {
+  if (!sameSite(req)) {
+    sendJson(res, 403, { error: "Origem recusada." });
+    return;
+  }
+  if (!requireAdmin(req, res)) return;
+  const body = await readJson(req, 256 * 1024);
+  const result = store.updateMany(body.ids, body.patch);
+  catalog = store.publicList();
+  sendJson(res, 200, result);
+}
+
+async function handleAdminSettings(req, res) {
+  if (!sameSite(req)) {
+    sendJson(res, 403, { error: "Origem recusada." });
+    return;
+  }
+  if (!requireAdmin(req, res)) return;
+  const body = await readJson(req, 64 * 1024);
+  sendJson(res, 200, { settings: settings.save(body.settings || body) });
 }
 
 function removeFinance(req, res, remove) {

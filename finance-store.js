@@ -69,6 +69,7 @@ function normalizeSale(raw) {
     birth: day(raw.birth),
     address: text(raw.address, 120),
     doctor: text(raw.doctor, 80),
+    orderNsu: text(raw.orderNsu, 80),
     items
   };
 }
@@ -242,6 +243,9 @@ function checkSale(sale) {
   if (!sale.date) fail("Informe a data da venda.");
   if (!sale.customer) fail("Informe o nome de quem comprou.");
   if (sale.gross < 0.01 && sale.status !== "a-pagar") fail("Informe o valor da venda.");
+  if (sale.orderNsu && book.sales.some((item) => item.orderNsu === sale.orderNsu && item.id !== sale.id)) {
+    fail("Este pedido já virou venda.");
+  }
 }
 
 function checkPurchase(purchase) {
@@ -250,8 +254,8 @@ function checkPurchase(purchase) {
   if (purchase.total < 0.01) fail("Informe o total da compra.");
 }
 
-function saveSale(input) {
-  const existing = book.sales.find((item) => item.id === input.id);
+function prepareSale(input) {
+  const existing = input && input.id ? book.sales.find((item) => item.id === input.id) : null;
   const sale = normalizeSale({
     ...(existing || {}),
     ...input,
@@ -259,9 +263,18 @@ function saveSale(input) {
     items: Array.isArray(input.items) ? input.items : (existing && existing.items) || []
   });
   checkSale(sale);
+  return sale;
+}
+
+function placeSale(sale) {
   const index = book.sales.findIndex((item) => item.id === sale.id);
   if (index >= 0) book.sales[index] = sale;
   else book.sales.push(sale);
+  return sale;
+}
+
+function saveSale(input) {
+  const sale = placeSale(prepareSale(input));
   save();
   return sale;
 }
@@ -274,8 +287,8 @@ function removeSale(id) {
   return { id };
 }
 
-function savePurchase(input) {
-  const existing = book.purchases.find((item) => item.id === input.id);
+function preparePurchase(input) {
+  const existing = input && input.id ? book.purchases.find((item) => item.id === input.id) : null;
   const itemSource = input.source === "item" || (existing && existing.source === "item");
   const purchase = normalizePurchase({
     ...(existing || {}),
@@ -284,11 +297,27 @@ function savePurchase(input) {
     source: itemSource ? "item" : "pagamento"
   });
   checkPurchase(purchase);
+  return purchase;
+}
+
+function placePurchase(purchase) {
   const index = book.purchases.findIndex((item) => item.id === purchase.id);
   if (index >= 0) book.purchases[index] = purchase;
   else book.purchases.push(purchase);
+  return purchase;
+}
+
+function savePurchase(input) {
+  const purchase = placePurchase(preparePurchase(input));
   save();
   return purchase;
+}
+
+function savePurchases(list) {
+  const prepared = prepareBatch(list, preparePurchase);
+  prepared.forEach(placePurchase);
+  save();
+  return prepared;
 }
 
 function removePurchase(id) {
@@ -312,8 +341,8 @@ function checkStatement(line) {
   if (!line.place && !line.description) fail("Informe de onde entrou ou para onde saiu.");
 }
 
-function saveStatement(input) {
-  const existing = book.statement.find((item) => item.id === input.id);
+function prepareStatement(input) {
+  const existing = input && input.id ? book.statement.find((item) => item.id === input.id) : null;
   const line = normalizeStatement({
     ...(existing || {}),
     ...input,
@@ -321,11 +350,27 @@ function saveStatement(input) {
     side: input.side === "resumo" || (existing && existing.side === "resumo") ? "resumo" : "movimento"
   });
   checkStatement(line);
+  return line;
+}
+
+function placeStatement(line) {
   const index = book.statement.findIndex((item) => item.id === line.id);
   if (index >= 0) book.statement[index] = line;
   else book.statement.push(line);
+  return line;
+}
+
+function saveStatement(input) {
+  const line = placeStatement(prepareStatement(input));
   save();
   return line;
+}
+
+function saveStatements(list) {
+  const prepared = prepareBatch(list, prepareStatement);
+  prepared.forEach(placeStatement);
+  save();
+  return prepared;
 }
 
 function removeStatement(id) {
@@ -341,15 +386,31 @@ function checkStock(line) {
   if (!line.snapshot) fail("Informe a data da contagem.");
 }
 
-function saveStock(input) {
-  const existing = book.stock.find((item) => item.id === input.id);
+function prepareStock(input) {
+  const existing = input && input.id ? book.stock.find((item) => item.id === input.id) : null;
   const line = normalizeStock({ ...(existing || {}), ...input, id: (existing && existing.id) || freshId("estoque") });
   checkStock(line);
+  return line;
+}
+
+function placeStock(line) {
   const index = book.stock.findIndex((item) => item.id === line.id);
   if (index >= 0) book.stock[index] = line;
   else book.stock.push(line);
+  return line;
+}
+
+function saveStock(input) {
+  const line = placeStock(prepareStock(input));
   save();
   return line;
+}
+
+function saveStocks(list) {
+  const prepared = prepareBatch(list, prepareStock);
+  prepared.forEach(placeStock);
+  save();
+  return prepared;
 }
 
 function removeStock(id) {
@@ -360,8 +421,8 @@ function removeStock(id) {
   return { id };
 }
 
-function saveTask(input) {
-  const existing = book.tasks.find((item) => item.id === input.id);
+function prepareTask(input) {
+  const existing = input && input.id ? book.tasks.find((item) => item.id === input.id) : null;
   const task = normalizeTask({
     ...(existing || {}),
     title: input.title,
@@ -370,11 +431,33 @@ function saveTask(input) {
     id: (existing && existing.id) || freshId("pendencia")
   });
   if (!task.title) fail("Informe a pendência.");
+  return task;
+}
+
+function placeTask(task) {
   const index = book.tasks.findIndex((item) => item.id === task.id);
   if (index >= 0) book.tasks[index] = task;
   else book.tasks.push(task);
+  return task;
+}
+
+function saveTask(input) {
+  const task = placeTask(prepareTask(input));
   save();
   return task;
+}
+
+function saveTasks(list) {
+  const prepared = prepareBatch(list, prepareTask);
+  prepared.forEach(placeTask);
+  save();
+  return prepared;
+}
+
+function prepareBatch(list, prepare) {
+  if (!Array.isArray(list) || !list.length) fail("Nada para lançar.");
+  if (list.length > 40) fail("Lance até 40 linhas por vez.");
+  return list.map(prepare);
 }
 
 function removeTask(id) {
@@ -536,12 +619,16 @@ module.exports = {
   saveSale,
   removeSale,
   savePurchase,
+  savePurchases,
   removePurchase,
   saveStatement,
+  saveStatements,
   removeStatement,
   saveStock,
+  saveStocks,
   removeStock,
   saveTask,
+  saveTasks,
   removeTask,
   setTask,
   workbook,

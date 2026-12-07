@@ -1,8 +1,17 @@
-const WA = "5531996930611";
-const GROUPS = ["Ateliê", "Studio", "Heritage", "Flex 360°", "Clip-on"];
-const FEATURED = ["CA7804", "CA3011", "CL3101", "CL5101", "CL7107", "SHA089", "SSM047", "G5752"];
-const CAMPAIGN_TEXT = "Olá, Luk for Me. Vi a Black November no site e quero a promoção de 20% nas armações.";
-const CAMPAIGN_END = Date.parse("2026-12-01T00:00:00-03:00");
+const settings = window.LUK_SETTINGS && typeof window.LUK_SETTINGS === "object" ? window.LUK_SETTINGS : {};
+const campaign = settings.campaign && typeof settings.campaign === "object" ? settings.campaign : {};
+const WA = String(settings.whatsapp || "5531996930611").replace(/\D/g, "") || "5531996930611";
+const GROUPS = Array.isArray(settings.groups) && settings.groups.length
+  ? settings.groups
+  : ["Ateliê", "Studio", "Heritage", "Flex 360°", "Clip-on"];
+const FEATURED = Array.isArray(settings.featured)
+  ? settings.featured.slice(0, 8)
+  : ["CA7804", "CA3011", "CL3101", "CL5101", "CL7107", "SHA089", "SSM047", "G5752"];
+const CAMPAIGN_TEXT = campaign.text || "Olá, Luk for Me. Vi a Black November no site e quero a promoção de 20% nas armações.";
+const CAMPAIGN_END = Date.parse(campaign.ends || "2026-12-01T00:00:00-03:00");
+const CAMPAIGN_PERCENT = Math.min(90, Math.max(1, Number(campaign.percent) || 20));
+const WA_TEXT = settings.waText || "Olá, Luk for Me. Vim pelo site e quero conhecer os óculos.";
+const TOPBAR = settings.topbar || "";
 
 const catalog = Array.isArray(window.LUK_CATALOG) ? window.LUK_CATALOG : [];
 
@@ -11,11 +20,18 @@ function brl(value) {
 }
 
 function campaignOn() {
+  if (campaign.enabled === false) return false;
   return Date.now() < CAMPAIGN_END;
 }
 
+function campaignUntil() {
+  if (!Number.isFinite(CAMPAIGN_END)) return "";
+  return new Date(CAMPAIGN_END - 1).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+}
+
 function salePrice(price) {
-  return Math.round(Math.round(Number(price) * 100) * 0.8) / 100;
+  const cents = Math.round(Number(price) * 100);
+  return Math.round(cents * (100 - CAMPAIGN_PERCENT) / 100) / 100;
 }
 
 function onSale(product) {
@@ -215,7 +231,7 @@ function openProduct(product) {
     : product.note
     ? "Este modelo está em falta no momento. Peça para avisar quando voltar."
     : onSale(product)
-      ? "Black November até 30/11: 20% nesta armação. O pagamento é só da armação. Depois, no WhatsApp, envie a foto da receita e uma foto de frente."
+      ? `Campanha até ${campaignUntil()}: ${CAMPAIGN_PERCENT}% nesta armação. O pagamento é só da armação. Depois, no WhatsApp, envie a foto da receita e uma foto de frente.`
       : "O pagamento é só da armação. Depois, no WhatsApp, envie a foto da receita e uma foto de frente. A lente é orçada em seguida.";
   link.dataset.product = product.id;
   link.href = waHref(productText(product));
@@ -226,7 +242,7 @@ function openProduct(product) {
   if (pay) {
     pay.hidden = Boolean(product.note);
     pay.disabled = false;
-    pay.textContent = onSale(product) ? "Pagar com 20%" : "Pagar a armação";
+    pay.textContent = onSale(product) ? `Pagar com ${CAMPAIGN_PERCENT}%` : "Pagar a armação";
   }
   if (payStatus) {
     payStatus.hidden = true;
@@ -538,17 +554,43 @@ function initWaTexts() {
   });
 }
 
+function applyChrome() {
+  document.querySelectorAll('a[href*="wa.me/"]').forEach((link) => {
+    let text = "";
+    try {
+      text = new URL(link.href, location.origin).searchParams.get("text") || "";
+    } catch {
+      text = "";
+    }
+    if (!text && link.hasAttribute("data-wa-text")) text = link.getAttribute("data-wa-text") || "";
+    link.href = waHref(text || WA_TEXT);
+  });
+  if (!campaignOn() && TOPBAR) {
+    document.querySelectorAll("[data-store-bar]").forEach((bar) => {
+      bar.textContent = TOPBAR;
+    });
+  }
+}
+
 function initCampaign() {
   initWaTexts();
+  applyChrome();
   if (!campaignOn()) return;
+  const until = campaignUntil();
   document.body.classList.add("is-campaign");
   document.querySelectorAll("[data-campaign]").forEach((node) => {
     node.hidden = false;
+    if (!node.children.length) {
+      const current = node.textContent.trim();
+      node.textContent = current.startsWith(",")
+        ? `, com ${CAMPAIGN_PERCENT}% até ${until}`
+        : `Campanha: ${CAMPAIGN_PERCENT}% até ${until}. O valor riscado é o preço cheio.`;
+    }
   });
   document.querySelectorAll(".legal").forEach((row) => {
     const notes = row.querySelectorAll(":scope > span");
     const note = notes[notes.length - 1];
-    if (note) note.textContent = "Black November: 20% nas armações até 30/11. Lentes sob receita.";
+    if (note) note.textContent = `Campanha: ${CAMPAIGN_PERCENT}% nas armações até ${until}. Lentes sob receita.`;
   });
   document.querySelectorAll(".topbar").forEach((bar) => {
     bar.classList.add("topbar-campaign");
@@ -556,7 +598,7 @@ function initCampaign() {
     link.href = waHref(CAMPAIGN_TEXT);
     link.target = "_blank";
     link.rel = "noopener noreferrer";
-    link.textContent = "Black November · 20% nas armações da loja · até 30/11";
+    link.textContent = `Campanha · ${CAMPAIGN_PERCENT}% nas armações da loja · até ${until}`;
     bar.replaceChildren(link);
   });
 }
