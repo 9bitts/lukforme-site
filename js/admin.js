@@ -195,6 +195,17 @@ function cover(product) {
   return product.image || (visible && visible.image) || "";
 }
 
+function productPhotos(product) {
+  const photos = [];
+  const add = (src) => {
+    if (src && !photos.includes(src)) photos.push(src);
+  };
+  add(product.image);
+  (Array.isArray(product.photos) ? product.photos : []).forEach(add);
+  (product.variants || []).forEach((variant) => add(variant.image));
+  return photos.slice(0, 12);
+}
+
 function storeHref(product) {
   const path = product.category === "Solar"
     ? "/oculos-de-sol"
@@ -1097,7 +1108,14 @@ function fillCatalogList(list) {
     if (src) {
       const img = document.createElement("img");
       img.src = src;
-      img.alt = "";
+      img.alt = "Ampliar a foto do óculos";
+      img.className = "admin-zoom";
+      img.title = "Ampliar foto";
+      img.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const photos = productPhotos(product);
+        openPhoto(photos, Math.max(0, photos.indexOf(src)));
+      });
       button.append(box, img);
     } else button.append(box, el("div", "admin-ph"));
     const copy = el("div");
@@ -1346,19 +1364,18 @@ function galleryField() {
     const card = el("div");
     const button = el("button", src === draft.image ? "is-cover" : "");
     button.type = "button";
-    button.title = src === draft.image ? "Foto principal" : "Usar como foto principal";
+    button.title = "Ampliar foto";
     const img = document.createElement("img");
     img.src = src;
-    img.alt = "";
+    img.alt = "Ampliar a foto do óculos";
     button.append(img);
-    button.addEventListener("click", () => {
-      draft.image = src;
-      if (draft.variants && draft.variants.length === 1) draft.variants[0].image = src;
-      status = "Foto principal trocada. Salve para guardar.";
-      editorStamp = "";
-      refreshCatalog();
-    });
+    button.addEventListener("click", () => openPhoto(photos, index));
     const tools = el("div", "admin-photo-tools");
+    const coverButton = el("button", "linkish", src === draft.image ? "Principal" : "Capa");
+    coverButton.type = "button";
+    coverButton.disabled = src === draft.image;
+    coverButton.title = "Usar como foto principal";
+    coverButton.addEventListener("click", () => setCover(src));
     const earlier = el("button", "linkish", "Antes");
     earlier.type = "button";
     earlier.disabled = index === 0;
@@ -1370,7 +1387,7 @@ function galleryField() {
     const remove = el("button", "linkish", "Tirar");
     remove.type = "button";
     remove.addEventListener("click", () => removePhoto(src));
-    tools.append(earlier, later, remove);
+    tools.append(coverButton, earlier, later, remove);
     card.append(button, tools);
     row.append(card);
   });
@@ -1384,8 +1401,94 @@ function galleryField() {
     editorStamp = "";
     refreshCatalog();
   }));
-  wrap.append(row, file, el("p", "admin-meta", "Até 12 fotos. A borda marca a foto principal."));
+  wrap.append(row, file, el("p", "admin-meta", "Clique na foto para ampliar. Até 12 fotos. A borda marca a foto principal."));
   return wrap;
+}
+
+function setCover(src) {
+  draft.image = src;
+  if (draft.variants && draft.variants.length === 1) draft.variants[0].image = src;
+  status = "Foto principal trocada. Salve para guardar.";
+  editorStamp = "";
+  refreshCatalog();
+}
+
+let photoView = null;
+
+function openPhoto(photos, index) {
+  const list = (photos || []).filter(Boolean);
+  if (!list.length) return;
+  const view = ensurePhotoView();
+  view.photos = list;
+  view.index = Math.min(Math.max(index || 0, 0), list.length - 1);
+  paintPhoto();
+  view.dialog.hidden = false;
+  view.close.focus();
+}
+
+function closePhoto() {
+  if (!photoView || photoView.dialog.hidden) return;
+  photoView.dialog.hidden = true;
+}
+
+function stepPhoto(delta) {
+  if (!photoView || photoView.dialog.hidden || photoView.photos.length < 2) return;
+  const count = photoView.photos.length;
+  photoView.index = (photoView.index + delta + count) % count;
+  paintPhoto();
+}
+
+function paintPhoto() {
+  const view = photoView;
+  const many = view.photos.length > 1;
+  view.img.src = view.photos[view.index];
+  view.prev.hidden = !many;
+  view.next.hidden = !many;
+  view.caption.hidden = !many;
+  view.caption.textContent = many ? `${view.index + 1} de ${view.photos.length}` : "";
+}
+
+function ensurePhotoView() {
+  if (photoView) return photoView;
+  const dialog = el("div", "admin-viewer");
+  dialog.hidden = true;
+  dialog.setAttribute("role", "dialog");
+  dialog.setAttribute("aria-modal", "true");
+  dialog.setAttribute("aria-label", "Foto ampliada");
+  const frame = el("div", "admin-viewer-frame");
+  const img = document.createElement("img");
+  img.alt = "Foto do óculos";
+  const close = el("button", "admin-viewer-close", "Fechar");
+  close.type = "button";
+  const prev = el("button", "admin-viewer-nav is-prev", "Anterior");
+  prev.type = "button";
+  const next = el("button", "admin-viewer-nav is-next", "Próxima");
+  next.type = "button";
+  const caption = el("p", "admin-viewer-caption");
+  frame.append(img);
+  dialog.append(close, prev, frame, next, caption);
+  close.addEventListener("click", closePhoto);
+  prev.addEventListener("click", () => stepPhoto(-1));
+  next.addEventListener("click", () => stepPhoto(1));
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog) closePhoto();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (!photoView || photoView.dialog.hidden) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closePhoto();
+    } else if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      stepPhoto(-1);
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      stepPhoto(1);
+    }
+  });
+  document.body.append(dialog);
+  photoView = { dialog, img, close, prev, next, caption, photos: [], index: 0 };
+  return photoView;
 }
 
 function movePhoto(index, delta) {
@@ -1498,7 +1601,13 @@ function colorRow(variant, index) {
   if (variant.image) {
     const img = document.createElement("img");
     img.src = variant.image;
-    img.alt = "";
+    img.alt = "Ampliar a foto da cor";
+    img.className = "admin-zoom";
+    img.title = "Ampliar foto";
+    img.addEventListener("click", () => {
+      const photos = productPhotos(draft);
+      openPhoto(photos, Math.max(0, photos.indexOf(variant.image)));
+    });
     row.append(img);
   }
   row.append(file, remove);
