@@ -360,29 +360,64 @@ function initCatalog() {
   const grid = document.getElementById("catalog-grid");
   if (!grid) return;
   const section = grid.dataset.section || "";
-  const pool = section ? catalog.filter((item) => sectionOf(item) === section) : catalog;
-  const groups = GROUPS.filter((name) => pool.some((item) => item.group === name));
+  const shopAll = section === "lista";
+  const kinds = ["todos", "sol", "grau", "acessorios"];
+  const kindLabel = {
+    todos: "Tudo",
+    sol: "Óculos de sol",
+    grau: "Óculos de grau",
+    acessorios: "Acessórios"
+  };
   const chips = document.getElementById("chips");
+  const tipos = document.getElementById("tipos");
   const lineSelect = document.getElementById("linha");
   const sortSelect = document.getElementById("ordem");
   const search = document.getElementById("busca");
   const count = document.getElementById("resultado");
   const empty = document.getElementById("vazio");
   const params = new URLSearchParams(location.search);
+  let kind = params.get("tipo") || "todos";
+  if (!kinds.includes(kind)) kind = "todos";
   let group = params.get("grupo") || "todos";
-  if (group !== "todos" && !groups.includes(group)) group = "todos";
   let line = params.get("linha") || "";
   let query = params.get("q") || "";
   if (search) search.value = query;
 
+  function source() {
+    const base = !section || shopAll ? catalog : catalog.filter((item) => sectionOf(item) === section);
+    if (!shopAll || kind === "todos") return base;
+    return base.filter((item) => sectionOf(item) === kind);
+  }
+
   function linesFor(currentGroup) {
-    const source = currentGroup === "todos" ? pool : pool.filter((item) => item.group === currentGroup);
-    return [...new Set(source.map((item) => item.line))].sort((a, b) => a.localeCompare(b, "pt"));
+    const items = source();
+    const narrowed = currentGroup === "todos" ? items : items.filter((item) => item.group === currentGroup);
+    return [...new Set(narrowed.map((item) => item.line))].sort((a, b) => a.localeCompare(b, "pt"));
+  }
+
+  function paintTipos() {
+    if (!tipos) return;
+    tipos.replaceChildren();
+    kinds.forEach((name) => {
+      const button = el("button", "chip", kindLabel[name]);
+      button.type = "button";
+      button.setAttribute("aria-pressed", String(kind === name));
+      button.addEventListener("click", () => {
+        kind = name;
+        group = "todos";
+        line = "";
+        paint("push");
+      });
+      tipos.append(button);
+    });
   }
 
   function paintChips() {
+    const names = GROUPS.filter((name) => source().some((item) => item.group === name));
+    if (group !== "todos" && !names.includes(group)) group = "todos";
+    if (!chips) return;
     chips.replaceChildren();
-    ["todos", ...groups].forEach((name) => {
+    ["todos", ...names].forEach((name) => {
       const button = el("button", "chip", name === "todos" ? "Todos" : name);
       button.type = "button";
       button.setAttribute("aria-pressed", String(group === name));
@@ -405,7 +440,7 @@ function initCatalog() {
 
   function filtered() {
     const q = query.trim().toLowerCase();
-    let items = pool.filter((item) => {
+    let items = source().filter((item) => {
       if (group !== "todos" && item.group !== group) return false;
       if (line && item.line !== line) return false;
       if (!q) return true;
@@ -419,6 +454,7 @@ function initCatalog() {
   }
 
   function paint(mode) {
+    paintTipos();
     paintChips();
     paintLines();
     const items = filtered();
@@ -427,6 +463,7 @@ function initCatalog() {
     empty.hidden = items.length > 0;
     if (mode === "silent") return;
     const next = new URLSearchParams();
+    if (shopAll && kind !== "todos") next.set("tipo", kind);
     if (group !== "todos") next.set("grupo", group);
     if (line) next.set("linha", line);
     if (query.trim()) next.set("q", query.trim());
@@ -449,8 +486,9 @@ function initCatalog() {
   });
   window.addEventListener("popstate", () => {
     const nextParams = new URLSearchParams(location.search);
+    kind = nextParams.get("tipo") || "todos";
+    if (!kinds.includes(kind)) kind = "todos";
     group = nextParams.get("grupo") || "todos";
-    if (group !== "todos" && !groups.includes(group)) group = "todos";
     line = nextParams.get("linha") || "";
     query = nextParams.get("q") || "";
     if (search) search.value = query;

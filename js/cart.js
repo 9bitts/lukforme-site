@@ -159,13 +159,16 @@
     host.replaceChildren();
     if (!countPieces(cart)) {
       host.append(el("p", "lede", "O carrinho está vazio."));
-      const link = el("a", "btn btn-dark", "Ver a loja");
-      link.href = "/loja";
+      const link = el("a", "btn btn-dark", "Ver a Lista");
+      link.href = "/lista";
       host.append(link);
       return;
     }
     host.append(laneBlock(cart, "loja", "Armações e acessórios", "A lente de grau não entra neste valor."));
     host.append(laneBlock(cart, "contato", "Lentes de contato", "O grau é confirmado depois, no WhatsApp."));
+    const more = el("a", "btn btn-line", "Continuar na Lista");
+    more.href = "/lista";
+    host.append(more);
   }
 
   function laneBlock(cart, lane, title, note) {
@@ -239,7 +242,9 @@
       host.append(el("p", "lede", "Não há peças neste pedido."));
       const back = el("a", "btn btn-line", "Voltar ao carrinho");
       back.href = "/carrinho";
-      host.append(back);
+      const shopLink = el("a", "btn btn-dark", "Ver a Lista");
+      shopLink.href = "/lista";
+      host.append(shopLink, back);
       return;
     }
     const form = el("form", "buy-form");
