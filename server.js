@@ -492,10 +492,6 @@ async function handleCheckout(req, res) {
     sendJson(res, 404, { error: "Não encontrei essa armação." });
     return;
   }
-  if (product.note) {
-    sendJson(res, 409, { error: "Essa armação está em falta." });
-    return;
-  }
   const variant = variantOf(product, String(body.color || "").trim());
   const variants = Array.isArray(product.variants) ? product.variants : [];
   if (variants.length > 1 && !variant) {

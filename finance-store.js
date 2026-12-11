@@ -41,7 +41,7 @@ function fail(message, status = 422) {
 function normalizeSale(raw) {
   const items = (Array.isArray(raw.items) ? raw.items : []).slice(0, 30).map((item) => ({
     item: text(item.item, 80),
-    reference: text(item.reference, 40).toUpperCase(),
+    reference: text(item.reference, 80),
     color: text(item.color, 40),
     price: money(item.price) || 0,
     discount: money(item.discount) || 0,
@@ -69,6 +69,15 @@ function normalizeSale(raw) {
     birth: day(raw.birth),
     address: text(raw.address, 120),
     doctor: text(raw.doctor, 80),
+    prescription: text(raw.prescription, 240),
+    crm: text(raw.crm, 40),
+    serviceOrder: text(raw.serviceOrder, 40),
+    arrival: day(raw.arrival),
+    serviceDone: raw.serviceDone === true,
+    payments: (Array.isArray(raw.payments) ? raw.payments : []).slice(0, 8).map((part) => ({
+      method: text(part.method, 40),
+      amount: money(part.amount) || 0
+    })).filter((part) => part.method),
     orderNsu: text(raw.orderNsu, 80),
     items
   };
@@ -529,14 +538,17 @@ function workbook(month) {
   const summary = summarize(rows);
   const label = chosen === "tudo" ? "Tudo" : chosen;
   const sales = [[
-    "Data", "Nome", "Referência", "Laboratório", "Onde", "Pagamento", "Situação", "Venda", "Taxa", "Recebido", "Obs"
+    "Data", "Nome", "Referência", "Laboratório", "O.S.", "Previsão", "Baixa", "Onde", "Pagamento", "Situação", "Venda", "Taxa", "Recebido", "Receita", "Médico", "CRM/CRO", "Obs"
   ]];
   for (const sale of rows.sales) {
     const parts = saleParts(sale);
     sales.push([
-      showDate(sale.date), sale.customer, parts.reference, parts.laboratory, sale.place, sale.payment,
+      showDate(sale.date), sale.customer, parts.reference, parts.laboratory,
+      sale.serviceOrder, showDate(sale.arrival), sale.serviceDone ? "Baixada" : "",
+      sale.place, sale.payment,
       sale.status === "a-pagar" ? "A receber" : "Recebido",
-      sale.gross, sale.fee, sale.received == null ? "" : sale.received, sale.note
+      sale.gross, sale.fee, sale.received == null ? "" : sale.received,
+      sale.prescription, sale.doctor, sale.crm, sale.note
     ]);
   }
   const saleItems = [["Data", "Nome", "Item", "Referência", "Cor", "Preço", "Desconto", "Obs"]];

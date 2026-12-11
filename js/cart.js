@@ -106,7 +106,7 @@
   }
 
   function addProduct(product) {
-    if (!product || product.note) return;
+    if (!product) return;
     const variant = shop.selectedVariant ? shop.selectedVariant(product) : null;
     const color = variant ? variant.name : "";
     const cart = load();
@@ -196,6 +196,9 @@
       }
       if (lane === "loja" && /^grau$/i.test((productOf(item.code) || {}).category || "")) {
         copy.append(el("span", "", "Lente a orçar"));
+      }
+      if (lane === "loja" && (productOf(item.code) || {}).note) {
+        copy.append(el("span", "", "Sob encomenda · receber em casa ou retirar na loja"));
       }
       const qty = document.createElement("input");
       qty.type = "number";

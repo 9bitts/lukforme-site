@@ -38,6 +38,13 @@ function onSale(product) {
   return campaignOn() && !product.note;
 }
 
+function orderLabel(product) {
+  const note = String(product.note || "").trim();
+  if (!note) return "";
+  if (/^(em falta|encomendar|sob encomenda)$/i.test(note)) return "Sob encomenda";
+  return note;
+}
+
 function payable(product) {
   return onSale(product) ? salePrice(product.price) : product.price;
 }
@@ -67,8 +74,10 @@ function productText(product) {
   if (onSale(product)) {
     return `Olá, Luk for Me. Quero a armação ${name} na Black November, com 20%: de ${brl(product.price)} por ${brl(salePrice(product.price))}.`;
   }
-  const status = product.note ? ` (${product.note})` : "";
-  return `Olá, Luk for Me. Quero a armação ${name}, ${brl(product.price)}${status}.`;
+  if (product.note) {
+    return `Olá, Luk for Me. Quero encomendar a armação ${name}, ${brl(product.price)}. Posso receber em casa ou retirar na loja.`;
+  }
+  return `Olá, Luk for Me. Quero a armação ${name}, ${brl(product.price)}.`;
 }
 
 function findProduct(code) {
@@ -224,12 +233,10 @@ function openProduct(product) {
   if (count) bits.push(`${count} ${count === 1 ? "cor" : "cores"}`);
   meta.textContent = bits.join(" · ");
   fillPrice(price, product);
-  note.textContent = product.note && product.description
-    ? `Este modelo está em falta no momento. ${product.description}`
+  note.textContent = product.note
+    ? `Sob encomenda: não está na loja física. No pagamento, escolha receber em casa ou retirar na loja.${product.description ? ` ${product.description}` : ""}`
     : product.description
     ? product.description
-    : product.note
-    ? "Este modelo está em falta no momento. Peça para avisar quando voltar."
     : product.category === "Acessório" || product.category === "Clip-on"
       ? "O pagamento é desta peça."
       : product.category === "Solar"
@@ -239,15 +246,15 @@ function openProduct(product) {
           : "O pagamento é só da armação. A lente de grau é orçada depois, no mesmo pedido.";
   link.dataset.product = product.id;
   link.href = waHref(productText(product));
-  link.textContent = product.note ? "Avisar quando chegar" : "Pedir no WhatsApp";
+  link.textContent = product.note ? "Encomendar no WhatsApp" : "Pedir no WhatsApp";
   link.className = product.note ? "btn btn-dark" : "btn btn-line";
   const pay = dialog.querySelector("[data-pay]");
   const add = dialog.querySelector("[data-cart-add]");
   const payStatus = dialog.querySelector("[data-pay-status]");
   const accessory = product.category === "Acessório" || product.category === "Clip-on";
-  if (add) add.hidden = Boolean(product.note);
+  if (add) add.hidden = false;
   if (pay) {
-    pay.hidden = Boolean(product.note);
+    pay.hidden = false;
     pay.disabled = false;
     pay.textContent = onSale(product) ? `Pagar com ${CAMPAIGN_PERCENT}%` : (accessory ? "Pagar agora" : "Pagar a armação");
   }
@@ -293,7 +300,7 @@ function cardFor(product) {
     ph.append(glassesMark(), el("span", "", product.code));
     media.append(ph);
   }
-  if (product.note) media.append(el("span", "badge", product.note));
+  if (product.note) media.append(el("span", "badge", orderLabel(product)));
   else if (onSale(product)) media.append(el("span", "badge badge-sale", "20%"));
   const copy = el("div", "card-copy");
   const price = el("p", "card-price");
@@ -570,14 +577,14 @@ function initDialog() {
     pay.before(add);
     add.addEventListener("click", () => {
       const product = catalog.find((item) => item.id === dialog.dataset.product);
-      if (!product || product.note || !window.LUK_CART) return;
+      if (!product || !window.LUK_CART) return;
       window.LUK_CART.addProduct(product);
       payStatus.hidden = false;
-      payStatus.textContent = "No carrinho.";
+      payStatus.textContent = product.note ? "No carrinho. Sob encomenda: receber em casa ou retirar na loja." : "No carrinho.";
     });
     pay.addEventListener("click", () => {
       const product = catalog.find((item) => item.id === dialog.dataset.product);
-      if (!product || pay.disabled || product.note || !window.LUK_CART) return;
+      if (!product || pay.disabled || !window.LUK_CART) return;
       window.LUK_CART.addProduct(product);
       location.href = "/checkout";
     });

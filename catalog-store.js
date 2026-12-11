@@ -591,7 +591,7 @@ function feedXml(origin) {
       <g:description>${xml(description)}</g:description>
       <g:link>${xml(page.href)}</g:link>
       <g:image_link>${xml(new URL(image, `${base}/`).href)}</g:image_link>
-      <g:availability>${product.note ? "out_of_stock" : "in_stock"}</g:availability>
+      <g:availability>${product.note ? "preorder" : "in_stock"}</g:availability>
       <g:price>${product.price.toFixed(2)} BRL</g:price>
       <g:brand>Luk for Me</g:brand>
       <g:condition>new</g:condition>

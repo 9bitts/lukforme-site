@@ -148,7 +148,6 @@ function quoteLoja(catalog, rawItems, onSale, percent) {
     const code = text(source.code, 21);
     const product = catalog.find((item) => item.code.toLowerCase() === code.toLowerCase());
     if (!product) fail("Não encontrei uma peça do carrinho.");
-    if (product.note) fail(`${product.code} está em falta.`);
     const qty = Math.round(Number(source.qty) || 1);
     if (qty < 1 || qty > 3) fail("A quantidade de cada peça fica entre 1 e 3.");
     const variants = Array.isArray(product.variants) ? product.variants : [];
