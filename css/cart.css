@@ -1,20 +1,39 @@
 .header-cart,
 .header-account {
-  font-size: 0.82rem;
-  font-weight: 500;
-  color: var(--text);
-}
-.header-cart b {
   display: inline-grid;
   place-items: center;
-  min-width: 1.2rem;
-  height: 1.2rem;
-  margin-left: 0.2rem;
-  padding: 0 0.28rem;
+  width: 44px;
+  height: 44px;
+  color: var(--text);
+  position: relative;
+}
+.header-cart svg,
+.header-account svg,
+.header-cart svg *,
+.header-account svg * {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.header-cart b {
+  position: absolute;
+  top: 4px;
+  right: 2px;
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  padding: 0 0.22rem;
   border-radius: 999px;
   background: #1c1712;
   color: #fff;
-  font-size: 0.72rem;
+  font-size: 0.68rem;
+  line-height: 1;
 }
 .header-cart b[hidden] { display: none; }
 .buy-block,

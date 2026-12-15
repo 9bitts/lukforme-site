@@ -1249,30 +1249,33 @@ dialog::backdrop { background: rgba(28, 23, 18, 0.4); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 @media (max-width: 1320px) {
-  .nav-wa { display: flex; }
+  .nav-wa { display: inline; }
   .header-wa { display: none; }
-  .nav-toggle { display: inline-block; }
+  .nav-toggle { display: none; }
   .logo img { height: 50px; }
+  .site-header { flex-wrap: wrap; row-gap: 0.15rem; padding-bottom: 0.85rem; }
+  .header-cart,
+  .header-account { order: 2; }
   .site-nav {
-    display: none;
-    position: absolute;
-    top: 100%;
-    left: 0;
-    right: 0;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0;
-    background: #f6f3ee;
-    border-bottom: 1px solid var(--border);
-    box-shadow: 0 16px 32px rgba(28, 23, 18, 0.06);
-    padding: 0.4rem 4vw 1rem;
+    display: flex;
+    position: static;
+    order: 3;
+    flex: 1 0 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.1rem 1rem;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    padding: 0.1rem 0 0;
   }
   .site-nav.is-open { display: flex; }
   .site-nav a {
-    padding: 0.85rem 0;
-    border-bottom: 1px solid var(--border);
+    padding: 0.4rem 0;
+    border-bottom: 0;
     color: var(--text);
-    font-size: 0.95rem;
+    font-size: 0.92rem;
   }
 }
 
@@ -1286,33 +1289,10 @@ dialog::backdrop { background: rgba(28, 23, 18, 0.4); }
   .contact-row { grid-template-columns: minmax(0, 1fr) auto; }
   .contact-row b { grid-column: 1; }
   .contact-row a { grid-column: 2; grid-row: 1 / span 2; }
-  .nav-wa { display: flex; }
   .logo img { height: 50px; }
   .lookbook figure { aspect-ratio: 3 / 5; }
   .store-tease { grid-template-columns: 1fr 1fr; }
   .lens-row, .numbers, .toolbar-row { grid-template-columns: 1fr 1fr; }
-  .nav-toggle { display: inline-block; }
-  .site-nav {
-    display: none;
-    position: absolute;
-    top: 100%;
-    left: 0;
-    right: 0;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0;
-    background: #f6f3ee;
-    border-bottom: 1px solid var(--border);
-    box-shadow: 0 16px 32px rgba(28, 23, 18, 0.06);
-    padding: 0.4rem 4vw 1rem;
-  }
-  .site-nav.is-open { display: flex; }
-  .site-nav a {
-    padding: 0.85rem 0;
-    border-bottom: 1px solid var(--border);
-    color: var(--text);
-  }
-  .header-wa { display: none; }
 }
 
 @media (max-width: 680px) {

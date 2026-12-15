@@ -81,16 +81,30 @@
     });
   }
 
+  function icon(markup) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    svg.innerHTML = markup;
+    return svg;
+  }
+
   function mountHeader() {
     const header = document.querySelector(".site-header");
     if (!header || header.querySelector("[data-cart-link]")) return;
     const cart = el("a", "header-cart");
     cart.href = "/carrinho";
     cart.dataset.cartLink = "";
-    cart.append(document.createTextNode("Carrinho "), el("b", "", "0"));
-    cart.querySelector("b").dataset.cartCount = "";
-    const account = el("a", "header-account", "Conta");
+    cart.setAttribute("aria-label", "Carrinho");
+    cart.append(icon('<path d="M6.5 8h11l-1 12h-9l-1-12z"/><path d="M9 8V7a3 3 0 0 1 6 0v1"/>'));
+    const count = el("b", "", "0");
+    count.dataset.cartCount = "";
+    cart.append(count);
+    const account = el("a", "header-account");
     account.href = "/conta";
+    account.setAttribute("aria-label", "Conta");
+    account.append(icon('<circle cx="12" cy="8" r="3"/><path d="M5.5 19.2c1.3-2.8 3.5-4.2 6.5-4.2s5.2 1.4 6.5 4.2"/>'));
     const wa = header.querySelector(".header-wa");
     header.insertBefore(account, wa);
     header.insertBefore(cart, account);
@@ -749,7 +763,7 @@
   function boot() {
     const link = document.createElement("link");
     link.rel = "stylesheet";
-    link.href = "/css/cart.css?v=1";
+    link.href = "/css/cart.css?v=2";
     document.head.append(link);
     mountHeader();
     initContacts();
