@@ -242,6 +242,20 @@ function prepareCheckout(catalog, body, onSale, percent) {
   return { customer, lane, quoted, delivery, prescription, totalCents, payItems };
 }
 
+function foldOrders(lines) {
+  const map = new Map();
+  for (const order of lines || []) {
+    if (!order || !order.orderNsu) continue;
+    const prev = map.get(order.orderNsu) || {};
+    const history = Array.isArray(prev.history) ? prev.history.slice() : [];
+    if (prev.stage && order.stage && prev.stage !== order.stage) {
+      history.push({ stage: order.stage, at: order.paidAt || order.createdAt || "" });
+    }
+    map.set(order.orderNsu, { ...prev, ...order, history: history.slice(-30) });
+  }
+  return [...map.values()];
+}
+
 function stageAfterPay(order) {
   if ((order.items || []).some((item) => item.lensLater)) {
     return order.prescription === "now" && order.receiptFile ? "receita-ok" : "receita";
@@ -465,6 +479,10 @@ function adminOrder(order) {
     hasReceipt: Boolean(order.receiptFile),
     lensCents: Number(order.lensCents || 0),
     lensPaid: order.lensPaid === true,
+    deadline: String(order.deadline || ""),
+    tracking: String(order.tracking || ""),
+    deliveredAt: String(order.deliveredAt || ""),
+    warrantyUntil: String(order.warrantyUntil || ""),
     customer: order.customer || null,
     deliveryMode: order.delivery && order.delivery.mode === "ship" ? "ship" : (order.delivery ? "pickup" : ""),
     deliveryLine: order.delivery ? deliveryLine(order.delivery) : "",
@@ -505,6 +523,7 @@ module.exports = {
   prepareCheckout,
   preview,
   stageAfterPay,
+  foldOrders,
   stageLabel,
   upsertAccount,
   loginAccount,

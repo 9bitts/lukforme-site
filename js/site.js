@@ -252,11 +252,32 @@ function openProduct(product) {
   const add = dialog.querySelector("[data-cart-add]");
   const payStatus = dialog.querySelector("[data-pay-status]");
   const accessory = product.category === "Acessório" || product.category === "Clip-on";
+  let tryOn = dialog.querySelector("[data-try]");
+  if (!tryOn && pay) {
+    tryOn = el("a", "btn btn-line");
+    tryOn.dataset.try = "";
+    pay.before(tryOn);
+  }
+  if (tryOn) {
+    tryOn.href = `/provador?code=${encodeURIComponent(product.code)}`;
+    tryOn.textContent = "Provar no rosto";
+    tryOn.hidden = accessory;
+  }
+  let pageLink = dialog.querySelector("[data-page]");
+  if (!pageLink && pay) {
+    pageLink = el("a", "btn btn-line");
+    pageLink.dataset.page = "";
+    pay.before(pageLink);
+  }
+  if (pageLink) {
+    pageLink.href = `/p/${encodeURIComponent(product.code)}`;
+    pageLink.textContent = "Página do modelo";
+  }
   if (add) add.hidden = false;
   if (pay) {
     pay.hidden = false;
     pay.disabled = false;
-    pay.textContent = onSale(product) ? `Pagar com ${CAMPAIGN_PERCENT}%` : (accessory ? "Pagar agora" : "Pagar a armação");
+    pay.textContent = "Ir para o checkout";
   }
   if (payStatus) {
     payStatus.hidden = true;
@@ -530,39 +551,6 @@ function initForms() {
   });
 }
 
-function checkoutUrl(value) {
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" && /(^|\.)infinitepay\.io$/i.test(url.hostname);
-  } catch {
-    return false;
-  }
-}
-
-async function startCheckout(product, button, status) {
-  const variant = selectedVariant(product);
-  button.disabled = true;
-  status.hidden = false;
-  status.textContent = "Abrindo o pagamento…";
-  try {
-    const response = await fetch("/api/checkout", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code: product.code, color: variant ? variant.name : "" })
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok || !checkoutUrl(data.url)) {
-      status.textContent = data.error || "Não foi possível abrir o pagamento. Tente de novo ou peça no WhatsApp.";
-      button.disabled = false;
-      return;
-    }
-    location.href = data.url;
-  } catch {
-    status.textContent = "Sem conexão com o pagamento. Tente de novo ou peça no WhatsApp.";
-    button.disabled = false;
-  }
-}
-
 function initDialog() {
   const dialog = document.getElementById("product-dialog");
   if (!dialog) return;
@@ -808,16 +796,16 @@ function initOrder() {
       const piece = data.description || `armação ${data.code || ""}`.trim();
       const paid = brlFromCents(data.cents);
       title.textContent = "Pagamento confirmado";
-      copy.textContent = `${piece} ${paid ? `· ${paid}` : ""} via ${methodLabel(data.method)}. A lente ainda não está incluída. Envie a receita no WhatsApp para o orçamento.`;
+      copy.textContent = `${piece} ${paid ? `· ${paid}` : ""} via ${methodLabel(data.method)}. A lente, se houver, segue neste pedido. A receita de grau entra aqui, em foto.`;
       if (data.cents) {
         amount.hidden = false;
         amount.textContent = paid;
       }
       actions.hidden = false;
-      const message = `Olá, Luk for Me. Paguei a armação ${piece}${paid ? `, ${paid}` : ""}. Pedido ${orderNsu}.`;
-      wa.href = waHref(message);
-      wa.target = "_blank";
-      wa.rel = "noopener noreferrer";
+      wa.href = "/conta";
+      wa.textContent = "Abrir minha conta";
+      wa.removeAttribute("target");
+      wa.removeAttribute("rel");
       if (typeof data.receiptUrl === "string" && data.receiptUrl.startsWith("https://")) {
         receipt.hidden = false;
         receipt.href = data.receiptUrl;
@@ -839,12 +827,91 @@ window.LUK = {
   displayName,
   brl
 };
+function mountNav() {
+  document.querySelectorAll(".site-nav").forEach((nav) => {
+    if (nav.querySelector("[data-provador-link]")) return;
+    const link = document.createElement("a");
+    link.href = "/provador";
+    link.dataset.provadorLink = "";
+    link.textContent = "Provador";
+    const wa = nav.querySelector(".nav-wa");
+    if (wa) nav.insertBefore(link, wa);
+    else nav.append(link);
+  });
+}
+
+function mountBanners() {
+  const stage = document.querySelector(".rotator-stage");
+  const banners = window.LUK_SETTINGS && Array.isArray(window.LUK_SETTINGS.banners) ? window.LUK_SETTINGS.banners : [];
+  if (!stage || !banners.length) return;
+  const now = Date.now();
+  banners.forEach((banner) => {
+    if (!banner || banner.enabled === false || !banner.title) return;
+    const ends = banner.ends ? Date.parse(banner.ends) : NaN;
+    if (Number.isFinite(ends) && ends <= now) return;
+    const slide = document.createElement("div");
+    slide.className = "rotator-slide";
+    slide.dataset.label = banner.label || banner.title;
+    slide.setAttribute("aria-hidden", "true");
+    slide.setAttribute("inert", "");
+    const link = document.createElement("a");
+    link.className = "pair-banner";
+    if (banner.waText) link.dataset.waText = banner.waText;
+    else link.href = banner.href || "/oculos-de-sol";
+    const copy = document.createElement("div");
+    copy.className = "pair-copy";
+    const kicker = document.createElement("p");
+    kicker.className = "kicker";
+    kicker.textContent = banner.label || "Campanha";
+    const title = document.createElement("p");
+    title.className = "pair-title";
+    title.textContent = banner.title;
+    const text = document.createElement("p");
+    text.textContent = banner.text || "";
+    copy.append(kicker, title, text);
+    link.append(copy);
+    slide.append(link);
+    stage.append(slide);
+  });
+}
+
+function initProductPage() {
+  const host = document.querySelector("[data-product-sheet]");
+  if (!host) return;
+  const code = (location.pathname.match(/\/p\/([A-Za-z0-9-]+)/) || [])[1];
+  const product = findProduct(code);
+  if (!product) {
+    host.append(el("p", "", "Este modelo saiu da vitrine."));
+    return;
+  }
+  const cor = new URLSearchParams(location.search).get("cor");
+  if (cor) {
+    const index = variantsOf(product).findIndex((variant) => variant.name.toLowerCase() === cor.toLowerCase());
+    if (index >= 0) product.selected = index;
+  }
+  const price = el("p", "price");
+  fillPrice(price, product);
+  const buy = el("button", "btn btn-dark", "Escolher e ir ao checkout");
+  buy.type = "button";
+  buy.addEventListener("click", () => openProduct(product));
+  host.append(price, buy);
+  const color = selectedVariant(product);
+  const query = new URLSearchParams({ code: product.code });
+  if (color) query.set("cor", color.name);
+  document.querySelectorAll('a[href^="/provador"]').forEach((link) => {
+    link.href = `/provador?${query}`;
+  });
+}
+
 initNav();
+mountNav();
 initCounts();
 initFeatured();
 initCatalog();
 initForms();
 initDialog();
+mountBanners();
 initCampaign();
 initRotator();
 initOrder();
+initProductPage();

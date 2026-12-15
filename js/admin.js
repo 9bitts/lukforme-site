@@ -28,7 +28,7 @@ const FUNNEL_STEPS = [
     id: "vitrine",
     phase: "Loja",
     title: "Vitrine e ficha",
-    now: "A ficha coloca no carrinho ou segue para o checkout. Sob encomenda, a pessoa compra e escolhe receber em casa ou retirar na loja.",
+    now: "A ficha manda para o checkout. Cada modelo publicado tem página em /p/código. O provador abre a partir da ficha.",
     next: "A pessoa escolhe a cor e vê o preço antes de pagar."
   },
   {
@@ -68,7 +68,7 @@ const FUNNEL_STEPS = [
     phase: "Pagamento",
     title: "Pagamento confirmado",
     bucket: "pago",
-    now: "Pix ou cartão. A página Pedido confirma e pede a receita no WhatsApp. A lente não está inclusa.",
+    now: "Pix ou cartão. A página Pedido confirma e abre a conta. A lente não entra neste valor.",
     next: "A confirmação mostra o que foi pago, o que falta e o número do pedido na conta."
   },
   {
@@ -76,23 +76,23 @@ const FUNNEL_STEPS = [
     phase: "Depois do pagamento",
     title: "Receita",
     bucket: "receita",
-    now: "A receita só chega se a pessoa escrever no WhatsApp. O pedido não registra isso.",
-    next: "Na armação de grau, a pessoa envia a receita e uma foto de frente, agora ou depois. Solar e acessório pulam esta etapa."
+    now: "No grau, a pessoa envia a foto da receita no pedido. Sem a foto, o laboratório não abre. Solar e acessório pulam esta etapa.",
+    next: "A foto fica no pedido e a etapa passa para receita recebida."
   },
   {
     id: "lente",
     phase: "Depois do pagamento",
     title: "Lente",
     bucket: "lente",
-    now: "O orçamento da lente acontece fora do site.",
-    next: "A loja informa o valor e a pessoa paga só a lente. Quem não quiser lente segue com a armação."
+    now: "A loja informa o valor e a pessoa paga só a lente neste pedido. Quem não quiser lente segue com a armação.",
+    next: "O pagamento da lente também entra no caixa."
   },
   {
     id: "producao",
     phase: "Depois do pagamento",
     title: "Laboratório",
     bucket: "producao",
-    now: "A montagem não aparece no pedido do site.",
+    now: "A etapa pede a data do laboratório. A pessoa vê o prazo na conta e na página do pedido.",
     next: "Armação e lente em produção, com o prazo visível para a pessoa e para a loja."
   },
   {
@@ -100,7 +100,7 @@ const FUNNEL_STEPS = [
     phase: "Depois do pagamento",
     title: "Envio ou retirada",
     bucket: "envio",
-    now: "Não há rastreio nem aviso de que ficou pronto.",
+    now: "Envio pede o código de rastreio. Retirada marca que ficou pronto na loja.",
     next: "Postado, com o código de rastreio, ou pronto para retirar na loja."
   },
   {
@@ -108,7 +108,7 @@ const FUNNEL_STEPS = [
     phase: "Depois do pagamento",
     title: "Entregue",
     bucket: "entregue",
-    now: "A garantia está no site, sem ligação com o pedido.",
+    now: "Entregue grava a data e abre um ano de garantia da armação, visível na conta.",
     next: "Entregue encerra a compra. O prazo de garantia começa nessa data."
   },
   {
@@ -116,7 +116,7 @@ const FUNNEL_STEPS = [
     phase: "Caixa",
     title: "Lançado no caixa",
     bucket: "caixa",
-    now: "Alguém transforma o pagamento em venda. Só então o cliente entra no financeiro.",
+    now: "Pagamento confirmado com nome de cliente já nasce como venda. Pedido antigo sem cliente continua na fila.",
     next: "Pagamento confirmado já nasce como venda, com o nome de quem comprou."
   }
 ];
@@ -760,7 +760,7 @@ function renderHome(main) {
   const stock = el("section", "admin-section");
   stock.append(el("h2", "", "Por coleção"), el("p", "", "Modelos e cores visíveis. Sob encomenda é o aviso da ficha, não a quantidade de peças."));
   stock.append(collectionTable());
-  home.append(stock, ordersTeaser());
+  home.append(stock, ordersTeaser(), cashTeaser());
   main.append(home);
 }
 
@@ -837,11 +837,33 @@ function countButton(value, onClick) {
   return button;
 }
 
+function cashTeaser() {
+  const section = el("section", "admin-section");
+  const month = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit" }).format(new Date());
+  const sales = ((finance && finance.sales) || []).filter((sale) => String(sale.date || "").startsWith(month));
+  const entries = ((finance && finance.statement) || []).filter((line) => line.direction === "Entrada" && String(line.date || "").startsWith(month));
+  const received = sales.reduce((sum, sale) => sum + (Number(sale.received) || 0), 0);
+  const entered = entries.reduce((sum, line) => sum + (Number(line.amount) || 0), 0);
+  const gap = Math.round((received - entered) * 100) / 100;
+  section.append(el("h2", "", "Caixa e extrato"), el("p", "", gap === 0 ? `Em ${monthLabel(month)}, o recebido das vendas fecha com as entradas do extrato.` : `Em ${monthLabel(month)}, vendas recebidas ${brl(received)} e entradas do extrato ${brl(entered)}. Diferença de ${brl(gap)}.`));
+  const open = el("button", "linkish", "Abrir o extrato");
+  open.type = "button";
+  open.addEventListener("click", () => {
+    view = "financeiro";
+    financeBook = "extrato";
+    financeMonth = month;
+    writeHash(false);
+    paint(true);
+  });
+  section.append(open);
+  return section;
+}
+
 function ordersTeaser() {
   const section = el("section", "admin-section");
   const linked = new Set(((finance && finance.sales) || []).map((sale) => sale.orderNsu).filter(Boolean));
-  const waiting = orders.filter((order) => !linked.has(order.orderNsu));
-  section.append(el("h2", "", "Pagamentos do site"), el("p", "", waiting.length ? `${countLabel(waiting.length)} ainda não viraram venda.` : "Os pagamentos da loja entram aqui."));
+  const waiting = orders.filter((order) => order.paid && !linked.has(order.orderNsu));
+  section.append(el("h2", "", "Pagos sem venda"), el("p", "", waiting.length ? `${countLabel(waiting.length)} pagos ainda não estão no caixa. Pedido novo com cliente entra sozinho.` : "Os pagamentos confirmados com cliente entram no caixa."));
   const row = el("div", "admin-pills");
   orders.slice(0, 5).forEach((order) => {
     const button = el("button", "admin-pill");
@@ -3334,12 +3356,20 @@ function stageForm(order) {
   lens.step = "0.01";
   lens.placeholder = "Valor da lente";
   lens.value = order.lensCents ? (order.lensCents / 100).toFixed(2) : "";
+  const deadline = document.createElement("input");
+  deadline.type = "date";
+  deadline.value = order.deadline || "";
+  const tracking = document.createElement("input");
+  tracking.maxLength = 40;
+  tracking.placeholder = "Código de rastreio";
+  tracking.value = order.tracking || "";
   const button = el("button", "btn btn-dark", "Atualizar etapa");
   button.type = "submit";
   const message = el("p", "admin-status", "");
   const row = el("div", "admin-order");
-  row.append(select, lens, button);
-  form.append(el("p", "", "Etapa do pedido. Na lente orçada, informe o valor."), row, message);
+  row.append(select, lens, deadline, tracking, button);
+  form.append(el("p", "", "Etapa do pedido. Lente orçada pede valor. Laboratório pede prazo. Envio pede rastreio. Grau sem receita não avança."), row, message);
+  if (order.warrantyUntil) form.append(el("p", "admin-meta", `Garantia da armação até ${order.warrantyUntil}.`));
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     button.disabled = true;
@@ -3347,7 +3377,13 @@ function stageForm(order) {
     try {
       const payload = await api("/api/admin/orders/stage", {
         method: "POST",
-        body: JSON.stringify({ orderNsu: order.orderNsu, stage: select.value, lensCents: lens.value })
+        body: JSON.stringify({
+          orderNsu: order.orderNsu,
+          stage: select.value,
+          lensCents: lens.value,
+          deadline: deadline.value,
+          tracking: tracking.value
+        })
       });
       orders = payload.orders || orders;
       shopStats = payload.shop || shopStats;
@@ -3523,6 +3559,10 @@ function renderStore(main) {
   const groups = el("div");
   groups.dataset.groups = "true";
   form.append(groups);
+  form.append(el("h2", "", "Banners da home"), el("p", "", "Cada linha vira um slide, depois da campanha de desconto. Fora da data, o slide some."));
+  const banners = el("div");
+  banners.dataset.banners = "true";
+  form.append(banners);
   const actions = el("div", "admin-form-actions");
   const save = el("button", "btn btn-dark", "Salvar loja");
   save.type = "submit";
@@ -3548,6 +3588,7 @@ function renderStore(main) {
   main.append(form);
   paintFeatured(featured);
   paintGroups(groups);
+  paintBanners(banners);
 }
 
 function paintFeatured(host) {
@@ -3613,6 +3654,64 @@ function paintGroups(host) {
     const row = el("div", "admin-order");
     row.append(select, add);
     host.append(row);
+  }
+}
+
+function paintBanners(host) {
+  host.replaceChildren();
+  if (!Array.isArray(settingsDraft.banners)) settingsDraft.banners = [];
+  settingsDraft.banners.forEach((banner, index) => {
+    const row = el("div", "admin-order");
+    const label = document.createElement("input");
+    label.value = banner.label || "";
+    label.placeholder = "Rótulo";
+    label.maxLength = 40;
+    label.addEventListener("input", () => { banner.label = label.value; });
+    const title = document.createElement("input");
+    title.value = banner.title || "";
+    title.placeholder = "Título";
+    title.maxLength = 80;
+    title.addEventListener("input", () => { banner.title = title.value; });
+    const copy = document.createElement("input");
+    copy.value = banner.text || "";
+    copy.placeholder = "Texto";
+    copy.maxLength = 180;
+    copy.addEventListener("input", () => { banner.text = copy.value; });
+    const wa = document.createElement("input");
+    wa.value = banner.waText || "";
+    wa.placeholder = "Frase do WhatsApp";
+    wa.maxLength = 300;
+    wa.addEventListener("input", () => { banner.waText = wa.value; });
+    const href = document.createElement("input");
+    href.value = banner.href || "";
+    href.placeholder = "/oculos-de-sol";
+    href.maxLength = 180;
+    href.addEventListener("input", () => { banner.href = href.value; });
+    const ends = document.createElement("input");
+    ends.type = "date";
+    ends.value = String(banner.ends || "").slice(0, 10);
+    ends.addEventListener("input", () => { banner.ends = ends.value ? `${ends.value}T23:59:59-03:00` : ""; });
+    const enabled = document.createElement("input");
+    enabled.type = "checkbox";
+    enabled.checked = banner.enabled !== false;
+    enabled.addEventListener("change", () => { banner.enabled = enabled.checked; });
+    const remove = el("button", "linkish", "Tirar");
+    remove.type = "button";
+    remove.addEventListener("click", () => {
+      settingsDraft.banners.splice(index, 1);
+      paintBanners(host);
+    });
+    row.append(enabled, label, title, copy, wa, href, ends, remove);
+    host.append(row);
+  });
+  if (settingsDraft.banners.length < 6) {
+    const add = el("button", "btn btn-line", "Adicionar banner");
+    add.type = "button";
+    add.addEventListener("click", () => {
+      settingsDraft.banners.push({ label: "", title: "Nova campanha", text: "", href: "/oculos-de-sol", waText: "", enabled: true, ends: "" });
+      paintBanners(host);
+    });
+    host.append(add);
   }
 }
 

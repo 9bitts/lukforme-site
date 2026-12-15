@@ -16,7 +16,27 @@ const DEFAULTS = {
     percent: 20,
     ends: "2026-12-01T00:00:00-03:00",
     text: "Olá, Luk for Me. Vi a Black November no site e quero a promoção de 20% nas armações."
-  }
+  },
+  banners: [
+    {
+      label: "Varilux",
+      title: "2 pares de lentes Varilux",
+      text: "A partir de R$ 1.399. Experimente também com Transitions.",
+      href: "",
+      waText: "Olá, Luk for Me. Vi a campanha Varilux: 2 pares de lentes a partir de R$ 1.399. Quero saber mais.",
+      enabled: true,
+      ends: ""
+    },
+    {
+      label: "Duas armações",
+      title: "A de menor valor tem 50%.",
+      text: "Comprando duas armações, a de menor valor tem 50% de desconto.",
+      href: "/oculos-de-sol",
+      waText: "Olá, Luk for Me. Vi a promoção de duas armações: a de menor valor com 50% de desconto.",
+      enabled: true,
+      ends: ""
+    }
+  ]
 };
 
 function text(value, max) {
@@ -32,6 +52,22 @@ function code(value) {
   return /^[A-Z0-9][A-Z0-9-]{1,20}$/.test(clean) ? clean : "";
 }
 
+function bannerOf(raw) {
+  const source = raw && typeof raw === "object" ? raw : {};
+  const title = text(source.title, 80);
+  if (!title) return null;
+  const ends = text(source.ends, 40);
+  return {
+    label: text(source.label, 40) || title,
+    title,
+    text: text(source.text, 180),
+    href: text(source.href, 180),
+    waText: text(source.waText, 300),
+    enabled: source.enabled !== false,
+    ends
+  };
+}
+
 function defaults() {
   return {
     whatsapp: DEFAULTS.whatsapp,
@@ -39,7 +75,8 @@ function defaults() {
     topbar: DEFAULTS.topbar,
     groups: DEFAULTS.groups.slice(),
     featured: DEFAULTS.featured.slice(),
-    campaign: { ...DEFAULTS.campaign }
+    campaign: { ...DEFAULTS.campaign },
+    banners: DEFAULTS.banners.map((item) => ({ ...item }))
   };
 }
 
@@ -56,6 +93,7 @@ function normalize(raw) {
     topbar: text(source.topbar != null ? source.topbar : base.topbar, 180),
     groups: [...new Set(groups)].slice(0, 20),
     featured: [...new Set(featured)].slice(0, 8),
+    banners: (Array.isArray(source.banners) ? source.banners.map(bannerOf).filter(Boolean) : base.banners).slice(0, 6),
     campaign: {
       enabled: campaign.enabled !== false,
       percent: Number.isFinite(percent) ? Math.round(percent) : base.campaign.percent,

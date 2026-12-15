@@ -288,6 +288,44 @@ function saveSale(input) {
   return sale;
 }
 
+function saleFromOrder(order) {
+  const nsu = text(order && order.orderNsu, 80);
+  if (!nsu) fail("Pedido sem número.");
+  const existing = book.sales.find((item) => item.orderNsu === nsu);
+  if (existing) return existing;
+  const customer = order.customer && typeof order.customer === "object" ? order.customer : {};
+  const gross = Math.round(Number(order.cents) || 0) / 100;
+  const method = order.method === "pix" ? "Pix" : order.method === "credit_card" ? "Crédito" : "InfinitePay";
+  const items = (Array.isArray(order.items) ? order.items : []).map((item) => ({
+    item: item.name || item.description || "Peça",
+    reference: item.code || "",
+    color: item.color || "",
+    price: Math.round(Number(item.cents || 0) * Number(item.qty || 1)) / 100,
+    discount: 0,
+    note: item.lensLater ? "Lente a orçar" : ""
+  }));
+  const address = order.delivery && order.delivery.mode === "ship"
+    ? [order.delivery.street, order.delivery.number, order.delivery.city, order.delivery.state].filter(Boolean).join(", ")
+    : "Retirada na loja";
+  return saveSale({
+    date: day(order.paidAt) || day(new Date().toISOString()),
+    place: "Site",
+    customer: text(customer.name, 80) || "Cliente do site",
+    payment: method,
+    gross,
+    fee: 0,
+    received: gross,
+    status: "recebido",
+    note: text(order.kind === "lente" ? order.description : order.description, 180),
+    whatsapp: text(customer.whatsapp, 20),
+    cpf: text(customer.cpf, 20),
+    email: text(customer.email, 80),
+    address: text(address, 120),
+    orderNsu: nsu,
+    items
+  });
+}
+
 function removeSale(id) {
   const before = book.sales.length;
   book.sales = book.sales.filter((item) => item.id !== id);
@@ -629,6 +667,7 @@ load();
 module.exports = {
   snapshot,
   saveSale,
+  saleFromOrder,
   removeSale,
   savePurchase,
   savePurchases,

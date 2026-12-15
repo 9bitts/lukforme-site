@@ -14,6 +14,13 @@ const ENRICH_FILE = path.join(ROOT, "js", "catalog-enrichment.js");
 
 let products = [];
 
+function stockCount(value) {
+  if (value == null || value === "") return null;
+  const number = Math.round(Number(value));
+  if (!Number.isFinite(number) || number < 0 || number > 999) return null;
+  return number;
+}
+
 function numberOrNull(value) {
   if (value == null || value === "") return null;
   const number = Number(value);
@@ -74,6 +81,7 @@ function normalize(raw) {
     detail: text(raw.detail, 80),
     fit: text(raw.fit, 8),
     reorder: text(raw.reorder, 20),
+    stock: stockCount(raw.stock),
     variants: variants.map((variant) => ({
       name: text(variant.name, 40),
       label: text(variant.label, 80),
@@ -223,6 +231,23 @@ function list() {
   return products.map((item) => structuredClone(item));
 }
 
+function takeSold(lines) {
+  let changed = false;
+  for (const line of lines || []) {
+    const code = String(line && line.code || "");
+    const qty = Math.max(1, Math.round(Number(line && line.qty) || 1));
+    if (!code) continue;
+    const product = products.find((item) => item.code.toLowerCase() === code.toLowerCase());
+    if (!product || product.note) continue;
+    const have = Number.isInteger(product.stock) ? product.stock : 1;
+    product.stock = Math.max(0, have - qty);
+    if (product.stock === 0) product.note = "Sob encomenda";
+    changed = true;
+  }
+  if (changed) saveFile();
+  return changed;
+}
+
 function priceLabel(price) {
   return Number(price).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
@@ -322,7 +347,8 @@ function applyEdit(current, input) {
     category: input.category,
     name: input.name,
     note: "note" in input ? input.note : current.note,
-    published: Boolean(input.published)
+    published: Boolean(input.published),
+    stock: "stock" in input ? input.stock : current.stock
   });
   next.id = current.id;
   next.code = text(next.code, 40).toUpperCase();
@@ -625,8 +651,7 @@ function feedXml(origin) {
       const description = (product.description
         || `Armação ${label} ${product.code}${variant.name ? `, cor ${variant.name}` : ""}. ${product.category}. Somente a armação, lente sob receita.`
       ).slice(0, 5000);
-      const page = new URL(sectionPath(product), `${base}/`);
-      page.searchParams.set("modelo", product.code);
+      const page = new URL(`/p/${encodeURIComponent(product.code)}`, `${base}/`);
       if (variant.name) page.searchParams.set("cor", variant.name);
       const image = variant.image || product.image;
       if (!image) continue;
@@ -667,6 +692,7 @@ module.exports = {
   DATA_DIR,
   UPLOAD_DIR,
   list,
+  takeSold,
   publicList,
   script,
   update,

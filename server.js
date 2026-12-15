@@ -9,15 +9,18 @@ const store = require("./catalog-store");
 const finance = require("./finance-store");
 const settings = require("./settings-store");
 const shop = require("./shop-store");
+const sessions = require("./session-store");
 const HANDLE = "oticalukforme";
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, "data");
-const ORDERS_FILE = path.join(DATA_DIR, "orders.jsonl");
+const ORDERS_FILE = path.join(DATA_DIR, "orders.json");
+const ORDERS_LOG = path.join(DATA_DIR, "orders.jsonl");
+const LIMIT_FILE = path.join(DATA_DIR, "auth-limit.json");
 const ALLOWED_HOSTS = new Set(["lukforme.com", "www.lukforme.com", "lukfor.me", "www.lukfor.me", "localhost", "127.0.0.1"]);
 const SECURITY = {
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "strict-origin-when-cross-origin",
   "X-XSS-Protection": "1; mode=block",
-  "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob: https: *; style-src 'self' 'unsafe-inline' https: *; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https: *; worker-src 'self' blob:; font-src 'self' data: https: *; connect-src 'self' https: *; media-src 'self' https: *; object-src 'none'; frame-src 'self' https: *; base-uri 'self'"
+  "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https://api.checkout.infinitepay.io; media-src 'self'; object-src 'none'; frame-src 'self'; base-uri 'self'"
 };
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -279,6 +282,12 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  const productRoute = pathname.match(/^\/p\/([A-Za-z0-9-]+)\/?$/);
+  if (productRoute) {
+    serveProduct(req, res, productRoute[1]);
+    return;
+  }
+
   if (pathname === "/index.html") {
     redirect(res, `/${url.search}`);
     return;
@@ -319,56 +328,70 @@ function loadEnv(file) {
 }
 
 function loadOrders() {
+  try {
+    const list = JSON.parse(fs.readFileSync(ORDERS_FILE, "utf8"));
+    if (Array.isArray(list)) {
+      for (const order of list) {
+        if (order && order.orderNsu) orders.set(order.orderNsu, order);
+      }
+      return;
+    }
+  } catch {
+    /* migra o registro antigo */
+  }
   let text = "";
   try {
-    text = fs.readFileSync(ORDERS_FILE, "utf8");
+    text = fs.readFileSync(ORDERS_LOG, "utf8");
   } catch {
     return;
   }
+  const lines = [];
   for (const line of text.split(/\r?\n/)) {
     if (!line.trim()) continue;
     try {
-      const order = JSON.parse(line);
-      if (order && order.orderNsu) orders.set(order.orderNsu, order);
+      lines.push(JSON.parse(line));
     } catch {
       /* linha incompleta */
     }
   }
+  for (const order of shop.foldOrders(lines)) orders.set(order.orderNsu, order);
+  if (orders.size) saveOrders();
+}
+
+function saveOrders() {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const temporary = `${ORDERS_FILE}.tmp`;
+  fs.writeFileSync(temporary, JSON.stringify([...orders.values()]));
+  fs.renameSync(temporary, ORDERS_FILE);
 }
 
 function remember(order) {
-  orders.set(order.orderNsu, order);
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.appendFileSync(ORDERS_FILE, `${JSON.stringify(order)}\n`);
+  const prev = orders.get(order.orderNsu) || {};
+  const history = Array.isArray(prev.history) ? prev.history.slice(-30) : [];
+  if (prev.stage && order.stage && prev.stage !== order.stage) {
+    history.push({ stage: order.stage, at: new Date().toISOString() });
+  }
+  const next = { ...prev, ...order, history };
+  orders.set(next.orderNsu, next);
+  saveOrders();
+  return next;
 }
 
-function cents(price) {
-  return Math.round(Number(price) * 100);
-}
-
-function onSale(product) {
-  return settings.campaignOn() && !product.note;
-}
-
-function chargeCents(product) {
-  const full = cents(product.price);
-  if (!onSale(product)) return full;
-  return Math.round(full * (100 - settings.campaignPercent()) / 100);
-}
-
-function displayName(product) {
-  if (product.title) return product.title;
-  if (product.name) return product.name;
-  if (product.line === "TR") return "Comfort";
-  if (product.group === "Solar") return "Solar";
-  return product.line;
-}
-
-function variantOf(product, color) {
-  const variants = Array.isArray(product.variants) ? product.variants : [];
-  if (!variants.length) return null;
-  if (!color) return variants.length === 1 ? variants[0] : null;
-  return variants.find((item) => item.name.toLowerCase() === String(color).toLowerCase()) || null;
+function settlePaid(order) {
+  if (!order.paid || !order.customer || !order.customer.name) return order;
+  if (!order.saleId) {
+    try {
+      order.saleId = finance.saleFromOrder(order).id;
+    } catch (error) {
+      console.error("Não lancei a venda", error.message);
+    }
+  }
+  if (order.kind !== "lente" && !order.stockTaken) {
+    store.takeSold(order.items || []);
+    order.stockTaken = true;
+    catalog = store.publicList();
+  }
+  return order;
 }
 
 function publicOrigin(req) {
@@ -382,8 +405,14 @@ function publicOrigin(req) {
 }
 
 function clientIp(req) {
-  const forwarded = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
-  return forwarded || req.socket.remoteAddress || "local";
+  const remote = req.socket.remoteAddress || "";
+  const bare = remote.replace(/^::ffff:/, "");
+  const privateHop = bare === "127.0.0.1" || bare === "::1" || bare.startsWith("10.") || bare.startsWith("192.168.") || /^172\.(1[6-9]|2\d|3[0-1])\./.test(bare);
+  if (privateHop) {
+    const forwarded = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+    if (forwarded) return forwarded;
+  }
+  return bare || "local";
 }
 
 function limited(ip) {
@@ -395,6 +424,33 @@ function limited(ip) {
   }
   recent.push(now);
   hits.set(ip, recent);
+  return false;
+}
+
+function authLimited(ip) {
+  const now = Date.now();
+  let data = {};
+  try {
+    data = JSON.parse(fs.readFileSync(LIMIT_FILE, "utf8"));
+  } catch {
+    data = {};
+  }
+  const key = String(ip || "local");
+  for (const name of Object.keys(data)) {
+    data[name] = (Array.isArray(data[name]) ? data[name] : []).filter((time) => now - time < 60_000);
+    if (!data[name].length) delete data[name];
+  }
+  const recent = data[key] || [];
+  if (recent.length >= 8) {
+    data[key] = recent;
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(LIMIT_FILE, JSON.stringify(data));
+    return true;
+  }
+  recent.push(now);
+  data[key] = recent;
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(LIMIT_FILE, JSON.stringify(data));
   return false;
 }
 
@@ -485,62 +541,11 @@ async function handleCheckout(req, res) {
     return;
   }
   const body = await readJson(req, 48 * 1024);
-  if (body && body.customer) {
-    await checkoutCart(req, res, body);
+  if (!body || !body.customer) {
+    sendJson(res, 422, { error: "Conclua a compra no carrinho, com seus dados e a entrega." });
     return;
   }
-  const code = String(body.code || "").trim();
-  const product = catalog.find((item) => item.code.toLowerCase() === code.toLowerCase());
-  if (!product) {
-    sendJson(res, 404, { error: "Não encontrei essa armação." });
-    return;
-  }
-  const variant = variantOf(product, String(body.color || "").trim());
-  const variants = Array.isArray(product.variants) ? product.variants : [];
-  if (variants.length > 1 && !variant) {
-    sendJson(res, 400, { error: "Escolha a cor da armação." });
-    return;
-  }
-  const price = chargeCents(product);
-  if (!Number.isInteger(price) || price < 100) {
-    sendJson(res, 422, { error: "Essa armação está sem preço para pagamento." });
-    return;
-  }
-
-  const color = variant ? `, cor ${variant.name}` : "";
-  const promo = onSale(product) ? ` Campanha, ${settings.campaignPercent()}%.` : "";
-  const description = `Armação ${displayName(product)} ${product.code} (${product.category})${color}. Somente a armação, sem lente.${promo}`.slice(0, 180);
-  const orderNsu = `lfm-${product.code}-${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
-  const origin = publicOrigin(req);
-  const payload = {
-    handle: HANDLE,
-    order_nsu: orderNsu,
-    redirect_url: `${origin}/pedido`,
-    items: [{ quantity: 1, price, description }],
-    options: {
-      single_payment: true,
-      valid_until: validUntil()
-    }
-  };
-  if (origin.startsWith("https://")) payload.webhook_url = `${origin}/api/webhook/infinitepay`;
-
-  const result = await infinitePay("/links", payload);
-  const url = findCheckoutUrl(result.data);
-  if (!result.ok || !url) {
-    console.error("InfinitePay recusou o link", result.status);
-    sendJson(res, 502, { error: "A InfinitePay não abriu o pagamento. Tente de novo em instantes." });
-    return;
-  }
-
-  remember({
-    orderNsu,
-    code: product.code,
-    color: variant ? variant.name : "",
-    description,
-    cents: price,
-    createdAt: new Date().toISOString()
-  });
-  sendJson(res, 200, { url });
+  await checkoutCart(req, res, body);
 }
 
 function cookieSecure(req) {
@@ -550,9 +555,13 @@ function cookieSecure(req) {
   return forwarded === "https" || (forwarded !== "http" && hostname !== "localhost" && hostname !== "127.0.0.1");
 }
 
+function customerSecret() {
+  return process.env.CUSTOMER_SECRET || `${adminSecret()}:conta`;
+}
+
 function signCustomer(email, exp) {
-  const payload = `${email}|${exp}`;
-  const mac = crypto.createHmac("sha256", adminSecret()).update(payload).digest("base64url");
+  const payload = `${email}|${exp}|${sessions.customerVersion(email)}`;
+  const mac = crypto.createHmac("sha256", customerSecret()).update(payload).digest("base64url");
   return `${Buffer.from(payload).toString("base64url")}.${mac}`;
 }
 
@@ -571,15 +580,17 @@ function sessionEmail(req) {
     return "";
   }
   const mac = token.slice(dot + 1);
-  const expected = crypto.createHmac("sha256", adminSecret()).update(payload).digest("base64url");
+  const expected = crypto.createHmac("sha256", customerSecret()).update(payload).digest("base64url");
   const left = Buffer.from(mac);
   const right = Buffer.from(expected);
   if (left.length !== right.length || !crypto.timingSafeEqual(left, right)) return "";
-  const split = payload.lastIndexOf("|");
-  if (split < 1) return "";
-  const email = payload.slice(0, split);
-  const exp = Number(payload.slice(split + 1));
+  const parts = payload.split("|");
+  if (parts.length < 3) return "";
+  const email = parts[0];
+  const exp = Number(parts[1]);
+  const version = Number(parts[2]);
   if (!email || !Number.isFinite(exp) || exp < Date.now() / 1000) return "";
+  if (version !== sessions.customerVersion(email)) return "";
   return email;
 }
 
@@ -739,7 +750,7 @@ async function handleAccountLogin(req, res) {
     sendJson(res, 403, { error: "Origem recusada." });
     return;
   }
-  if (limited(clientIp(req))) {
+  if (authLimited(clientIp(req))) {
     sendJson(res, 429, { error: "Muitas tentativas agora. Espere um minuto." });
     return;
   }
@@ -764,7 +775,8 @@ async function handleAccountPassword(req, res) {
   }
   const body = await readJson(req);
   const account = shop.setPassword(email, body.password);
-  sendJson(res, 200, { customer: shop.publicAccount(account) });
+  sessions.bumpCustomer(email);
+  sendJson(res, 200, { customer: shop.publicAccount(account) }, { "Set-Cookie": customerCookie(req, account.email) });
 }
 
 function handleOrderRead(req, res, url) {
@@ -830,7 +842,34 @@ async function handleOrderStage(req, res) {
     sendJson(res, 422, { error: "Escolha uma etapa do pedido." });
     return;
   }
+  const needsReceipt = (order.items || []).some((item) => item.lensLater) && !order.receiptFile && order.stage !== "sem-lente";
+  const blocked = ["lente", "lente-paga", "laboratorio", "envio", "retirada", "entregue"];
+  if (needsReceipt && blocked.includes(stage)) {
+    sendJson(res, 422, { error: "A receita ainda não chegou. No grau, a foto trava o laboratório." });
+    return;
+  }
   const next = { ...order, stage };
+  if (stage === "laboratorio") {
+    const deadline = String(body.deadline || order.deadline || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(deadline)) {
+      sendJson(res, 422, { error: "Informe o prazo do laboratório." });
+      return;
+    }
+    next.deadline = deadline;
+  }
+  if (stage === "envio") {
+    const tracking = String(body.tracking || order.tracking || "").trim().slice(0, 40);
+    if (tracking.length < 4) {
+      sendJson(res, 422, { error: "Informe o código de rastreio." });
+      return;
+    }
+    next.tracking = tracking;
+  }
+  if (stage === "entregue") {
+    next.deliveredAt = order.deliveredAt || new Date().toISOString();
+    const until = new Date(new Date(next.deliveredAt).getTime() + 365 * 24 * 60 * 60 * 1000);
+    next.warrantyUntil = until.toISOString().slice(0, 10);
+  }
   if (stage === "lente") {
     const lensCents = Math.round(Number(body.lensCents) * 100);
     if (!Number.isInteger(lensCents) || lensCents < 100) {
@@ -901,13 +940,13 @@ function rememberPaid(orderNsu, data, receiptUrl, source) {
   if (!view.paid) return view;
   const paidAt = saved.paidAt || new Date().toISOString();
   if (saved.kind === "lente" && saved.parentNsu) {
-    remember({
+    remember(settlePaid({
       ...saved,
       ...view,
       createdAt: saved.createdAt || paidAt,
       source,
       paidAt
-    });
+    }));
     const parent = orders.get(saved.parentNsu);
     if (parent) {
       remember({
@@ -919,13 +958,13 @@ function rememberPaid(orderNsu, data, receiptUrl, source) {
     }
     return view;
   }
-  const next = {
+  const next = settlePaid({
     ...saved,
     ...view,
     createdAt: saved.createdAt || paidAt,
     source,
     paidAt
-  };
+  });
   if (!saved.paid) next.stage = shop.stageAfterPay(next);
   remember(next);
   return { ...view, order: next.customer ? shop.customerOrder(next) : undefined };
@@ -958,7 +997,7 @@ function adminSecret() {
 }
 
 function signAdmin(exp) {
-  const payload = String(exp);
+  const payload = `${exp}|${sessions.adminVersion()}`;
   const mac = crypto.createHmac("sha256", adminSecret()).update(payload).digest("base64url");
   return `${payload}.${mac}`;
 }
@@ -977,8 +1016,10 @@ function adminOk(req) {
   const left = Buffer.from(mac);
   const right = Buffer.from(expected);
   if (left.length !== right.length || !crypto.timingSafeEqual(left, right)) return false;
-  const exp = Number(payload);
-  return Number.isFinite(exp) && exp > Date.now() / 1000;
+  const parts = payload.split("|");
+  const exp = Number(parts[0]);
+  const version = Number(parts[1]);
+  return Number.isFinite(exp) && exp > Date.now() / 1000 && version === sessions.adminVersion();
 }
 
 function requireAdmin(req, res) {
@@ -1017,7 +1058,7 @@ async function handleAdminLogin(req, res) {
     sendJson(res, 403, { error: "Origem recusada." });
     return;
   }
-  if (limited(clientIp(req))) {
+  if (authLimited(clientIp(req))) {
     sendJson(res, 429, { error: "Muitas tentativas agora. Espere um minuto." });
     return;
   }
@@ -1039,6 +1080,7 @@ async function handleAdminLogin(req, res) {
 }
 
 function handleAdminLogout(req, res) {
+  if (adminOk(req)) sessions.bumpAdmin();
   res.setHeader("Set-Cookie", adminCookie(req, "", 0));
   sendJson(res, 200, { ok: true });
 }
@@ -1232,6 +1274,39 @@ function resolveFile(pathname) {
   if (blocked.has(path.basename(target))) return "";
   if (target.startsWith(DATA_DIR + path.sep) || target === DATA_DIR) return "";
   return target;
+}
+
+function escapeHtml(value) {
+  return String(value || "").replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    "\"": "&quot;",
+    "'": "&#39;"
+  }[char]));
+}
+
+function serveProduct(req, res, code) {
+  const product = catalog.find((item) => item.code.toLowerCase() === String(code || "").toLowerCase());
+  if (!product) {
+    notFound(res);
+    return;
+  }
+  const template = fs.readFileSync(path.join(ROOT, "produto.html"), "utf8");
+  const title = `${product.title || product.name || product.line || "Armação"} ${product.code}`.replace(/\s+/g, " ").trim();
+  const description = (product.description || `Armação ${product.code} na Ótica Luk for Me. A lente entra depois, com a receita.`).slice(0, 180);
+  const html = template
+    .replaceAll("{{title}}", escapeHtml(title))
+    .replaceAll("{{description}}", escapeHtml(description))
+    .replaceAll("{{code}}", escapeHtml(product.code));
+  const body = Buffer.from(html);
+  res.writeHead(200, {
+    ...SECURITY,
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "no-cache",
+    "Content-Length": body.length
+  });
+  res.end(req.method === "HEAD" ? undefined : body);
 }
 
 function serveStatic(req, res, pathname) {

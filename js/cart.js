@@ -657,6 +657,9 @@
       card.append(el("p", "", `${item.qty}× ${label}${item.lensLater ? " · lente a orçar" : ""}`));
     });
     if (order.deliveryLine) card.append(el("p", "", order.deliveryLine));
+    if (order.deadline) card.append(el("p", "", `Prazo do laboratório: ${order.deadline}`));
+    if (order.tracking) card.append(el("p", "", `Rastreio: ${order.tracking}`));
+    if (order.warrantyUntil) card.append(el("p", "", `Garantia da armação até ${order.warrantyUntil}.`));
     if (order.stage === "lente" && !order.lensPaid && order.lensCents) {
       const pay = el("button", "btn btn-dark", `Pagar a lente · ${brl(order.lensCents)}`);
       pay.type = "button";
@@ -705,6 +708,9 @@
       host.append(el("p", "", `${item.qty}× ${[item.name, item.code, item.color].filter(Boolean).join(" ")}${item.lensLater ? " · lente a orçar" : ""}`));
     });
     if (order.deliveryLine) host.append(el("p", "", order.deliveryLine));
+    if (order.deadline) host.append(el("p", "", `Prazo do laboratório: ${order.deadline}`));
+    if (order.tracking) host.append(el("p", "", `Rastreio: ${order.tracking}`));
+    if (order.warrantyUntil) host.append(el("p", "", `Garantia da armação até ${order.warrantyUntil}. O certificado está na página Garantia.`));
     if (order.stage === "receita") host.append(receiptForm(order, access));
     if (order.stage === "lente" && !order.lensPaid) {
       const pay = el("button", "btn btn-dark", `Pagar a lente · ${brl(order.lensCents)}`);

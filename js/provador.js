@@ -396,6 +396,20 @@ const year = document.getElementById("ano");
 if (year) year.textContent = String(new Date().getFullYear());
 
 renderRail().then(() => {
+  const params = new URLSearchParams(location.search);
+  const code = params.get("code");
+  if (code) {
+    const index = frames.findIndex((frame) => String(frame.code || "").toLowerCase() === code.toLowerCase());
+    if (index >= 0) {
+      state.frameIndex = index;
+      const cor = params.get("cor");
+      if (cor) {
+        const colorIndex = (frames[index].colors || []).findIndex((item) => String(item.name || "").toLowerCase() === cor.toLowerCase());
+        if (colorIndex >= 0) state.colorIndex = colorIndex;
+      }
+      renderChoice();
+    }
+  }
   fitCanvas();
 }).catch(() => {
   setStatus("Não consegui abrir as armações.");
