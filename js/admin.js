@@ -950,7 +950,8 @@ function catalogMeta() {
 
 function catalogStamp() {
   if (!draft) return "";
-  return `${draft.id}|${status}|${draft.image || ""}|${(draft.photos || []).length}|${(draft.variants || []).length}`;
+  const shots = (draft.variants || []).map((variant) => [variant.image, ...(variant.photos || [])].join(",")).join(";");
+  return `${draft.id}|${status}|${draft.image || ""}|${(draft.photos || []).length}|${(draft.variants || []).length}|${shots}`;
 }
 
 function renderCatalog(main) {
@@ -1347,14 +1348,14 @@ function editorForm() {
   internal.append(costField(), choiceField("Material", "material", choices("material", [])), choiceField("Formato", "shape", choices("shape", [])), textField("Público", "audience", 40));
   const internalMore = el("div", "admin-grid");
   internalMore.append(textField("Fornecedor", "supplier", 40), textField("Tamanho", "fit", 8), textField("Detalhe", "detail", 80), textField("Pedir", "reorder", 20));
-  form.append(internal, internalMore, el("h2", "", "Cores"));
+  form.append(internal, internalMore, el("h2", "", "Cores"), el("p", "admin-meta", "Cada cor tem até 4 fotos. A primeira aparece quando a pessoa escolhe essa cor."));
   const colors = el("div", "admin-colors");
   (draft.variants || []).forEach((variant, index) => colors.append(colorRow(variant, index)));
   form.append(colors);
   const add = el("button", "linkish", "Adicionar cor");
   add.type = "button";
   add.addEventListener("click", () => {
-    draft.variants.push({ name: `C${draft.variants.length + 1}`, image: "", color: "#8a6844", visible: false });
+    draft.variants.push({ name: `C${draft.variants.length + 1}`, image: "", photos: [], color: "#8a6844", visible: false });
     editorStamp = "";
     refreshCatalog();
   });
@@ -1614,6 +1615,22 @@ function costField() {
   return field("Custo", input);
 }
 
+function colorShots(variant) {
+  if (!Array.isArray(variant.photos)) variant.photos = [];
+  if (variant.image && !variant.photos.includes(variant.image)) variant.photos.unshift(variant.image);
+  variant.photos = variant.photos.filter(Boolean).slice(0, 4);
+  variant.image = variant.photos[0] || "";
+  return variant.photos;
+}
+
+function putColorPhoto(variant, index, image) {
+  const slots = [0, 1, 2, 3].map((slot) => colorShots(variant)[slot] || "");
+  slots[index] = image;
+  variant.photos = slots.filter(Boolean).slice(0, 4);
+  variant.image = variant.photos[0] || "";
+  if (!draft.image && variant.image) draft.image = variant.image;
+}
+
 function colorRow(variant, index) {
   const row = el("div", "admin-color");
   const visible = document.createElement("input");
@@ -1636,38 +1653,54 @@ function colorRow(variant, index) {
   color.type = "color";
   color.value = /^#[0-9a-fA-F]{6}$/.test(variant.color || "") ? variant.color : "#8a6844";
   color.addEventListener("input", () => { variant.color = color.value; });
-  const file = document.createElement("input");
-  file.type = "file";
-  file.accept = "image/jpeg,image/png,image/webp";
-  file.addEventListener("change", () => uploadInto(file, (image) => {
-    variant.image = image;
-    if (!draft.image) draft.image = image;
-    if (!(draft.photos || []).includes(image) && (draft.photos || []).length < 12) draft.photos.push(image);
-    status = "Foto da cor enviada. Salve para publicar.";
-    editorStamp = "";
-    refreshCatalog();
-  }));
-  const remove = el("button", "linkish", "Tirar");
+  const remove = el("button", "linkish", "Tirar cor");
   remove.type = "button";
   remove.addEventListener("click", () => {
     draft.variants.splice(index, 1);
     editorStamp = "";
     refreshCatalog();
   });
-  row.append(visible, name, label, color);
-  if (variant.image) {
-    const img = document.createElement("img");
-    img.src = variant.image;
-    img.alt = "Ampliar a foto da cor";
-    img.className = "admin-zoom";
-    img.title = "Ampliar foto";
-    img.addEventListener("click", () => {
-      const photos = productPhotos(draft);
-      openPhoto(photos, Math.max(0, photos.indexOf(variant.image)));
-    });
-    row.append(img);
+  row.append(visible, name, label, color, remove);
+  const shots = el("div", "admin-color-shots");
+  const current = colorShots(variant);
+  for (let slot = 0; slot < 4; slot += 1) {
+    const card = el("div", "admin-shot");
+    const src = current[slot] || "";
+    card.append(el("span", "", slot === 0 ? "Foto 1 · capa" : `Foto ${slot + 1}`));
+    if (src) {
+      const img = document.createElement("img");
+      img.src = src;
+      img.alt = `Foto ${slot + 1} da cor ${variant.name || ""}`;
+      img.addEventListener("click", () => openPhoto(colorShots(variant), slot));
+      card.append(img);
+    } else {
+      card.append(el("span", "admin-shot-empty", "Vazia"));
+    }
+    const file = document.createElement("input");
+    file.type = "file";
+    file.accept = "image/jpeg,image/png,image/webp";
+    file.addEventListener("change", () => uploadInto(file, (image) => {
+      putColorPhoto(variant, slot, image);
+      status = "Foto da cor enviada. Salve para publicar.";
+      editorStamp = "";
+      refreshCatalog();
+    }));
+    card.append(file);
+    if (src) {
+      const clear = el("button", "linkish", "Tirar");
+      clear.type = "button";
+      clear.addEventListener("click", () => {
+        putColorPhoto(variant, slot, "");
+        if (draft.image === src) draft.image = variant.image || "";
+        status = "Foto da cor retirada. Salve para guardar.";
+        editorStamp = "";
+        refreshCatalog();
+      });
+      card.append(clear);
+    }
+    shots.append(card);
   }
-  row.append(file, remove);
+  row.append(shots);
   return row;
 }
 

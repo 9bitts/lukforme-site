@@ -82,13 +82,22 @@ function normalize(raw) {
     fit: text(raw.fit, 8),
     reorder: text(raw.reorder, 20),
     stock: stockCount(raw.stock),
-    variants: variants.map((variant) => ({
-      name: text(variant.name, 40),
-      label: text(variant.label, 80),
-      image: text(variant.image, 240),
-      color: /^#[0-9a-fA-F]{6}$/.test(String(variant.color || "")) ? String(variant.color).toLowerCase() : "#8a6844",
-      visible: variant.visible !== false
-    }))
+    variants: variants.map((variant) => {
+      const shots = (Array.isArray(variant.photos) ? variant.photos : [])
+        .map((item) => text(item, 240))
+        .filter(Boolean);
+      const image = text(variant.image, 240);
+      if (image && !shots.includes(image)) shots.unshift(image);
+      const photos = [...new Set(shots)].slice(0, 4);
+      return {
+        name: text(variant.name, 40),
+        label: text(variant.label, 80),
+        image: photos[0] || image,
+        photos,
+        color: /^#[0-9a-fA-F]{6}$/.test(String(variant.color || "")) ? String(variant.color).toLowerCase() : "#8a6844",
+        visible: variant.visible !== false
+      };
+    })
   };
 }
 
@@ -280,6 +289,7 @@ function toPublic(product) {
     variants: variants.map((variant) => ({
       name: variant.name,
       image: variant.image,
+      photos: Array.isArray(variant.photos) && variant.photos.length ? variant.photos.slice(0, 4) : undefined,
       color: variant.color
     }))
   };
@@ -383,7 +393,7 @@ function applyEdit(current, input) {
   if (next.variants.some((variant) => !variant.name)) {
     throw Object.assign(new Error("Toda cor precisa de um nome."), { status: 422 });
   }
-  if (next.variants.some((variant) => !imageExists(variant.image))) {
+  if (next.variants.some((variant) => !imageExists(variant.image) || (variant.photos || []).some((item) => !imageExists(item)))) {
     throw Object.assign(new Error("Uma das fotos de cor não foi encontrada."), { status: 422 });
   }
   const visible = next.variants.filter((variant) => variant.visible);

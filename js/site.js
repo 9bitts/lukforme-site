@@ -114,9 +114,20 @@ function selectedVariant(product) {
   return variants[index] || null;
 }
 
-function paintImage(img, product) {
+function colorPhotos(product) {
   const variant = selectedVariant(product);
-  img.src = variant ? variant.image : product.image;
+  const own = variant && Array.isArray(variant.photos) ? variant.photos.filter(Boolean) : [];
+  if (own.length) return own.slice(0, 4);
+  if (variant && variant.image) return [variant.image];
+  const shared = Array.isArray(product.photos) ? product.photos.filter(Boolean) : [];
+  if (shared.length) return shared.slice(0, 4);
+  return product.image ? [product.image] : [];
+}
+
+function paintImage(img, product) {
+  const photos = colorPhotos(product);
+  const variant = selectedVariant(product);
+  img.src = photos[0] || "";
   img.alt = variant
     ? `Armação ${displayName(product)} ${product.code}, cor ${variant.name}`
     : `Armação ${displayName(product)} ${product.code}`;
@@ -133,15 +144,57 @@ function paintImage(img, product) {
   }
 }
 
+function paintFigure(product) {
+  const dialog = document.getElementById("product-dialog");
+  const figure = dialog?.querySelector("[data-figure]");
+  if (!figure) return;
+  figure.replaceChildren();
+  const photos = colorPhotos(product);
+  if (!photos.length) {
+    const ph = el("div", "ph ph-lg");
+    ph.append(glassesMark(), el("span", "", "Foto em breve"));
+    figure.append(ph);
+    return;
+  }
+  const img = el("img");
+  img.dataset.photo = product.id;
+  img.src = photos[0];
+  img.alt = selectedVariant(product)
+    ? `Armação ${displayName(product)} ${product.code}, cor ${selectedVariant(product).name}`
+    : `Armação ${displayName(product)} ${product.code}`;
+  figure.append(img);
+  if (photos.length < 2) return;
+  const row = el("div", "angle-row");
+  photos.forEach((src, index) => {
+    const button = el("button", `angle${index === 0 ? " is-on" : ""}`);
+    button.type = "button";
+    const thumb = document.createElement("img");
+    thumb.src = src;
+    thumb.alt = "";
+    button.append(thumb);
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      img.src = src;
+      row.querySelectorAll(".angle").forEach((item) => item.classList.toggle("is-on", item === button));
+    });
+    row.append(button);
+  });
+  figure.append(row);
+}
+
 function syncColor(product) {
-  document.querySelectorAll(`[data-photo="${product.id}"]`).forEach((img) => paintImage(img, product));
+  document.querySelectorAll(`[data-photo="${product.id}"]`).forEach((img) => {
+    if (img.closest("#product-dialog")) return;
+    paintImage(img, product);
+  });
+  const dialog = document.getElementById("product-dialog");
+  if (dialog?.open && dialog.dataset.product === product.id) paintFigure(product);
   const current = product.selected || 0;
   document.querySelectorAll(`[data-swatches="${product.id}"]`).forEach((row) => {
     row.querySelectorAll(".swatch").forEach((button, index) => {
       button.setAttribute("aria-pressed", String(index === current));
     });
   });
-  const dialog = document.getElementById("product-dialog");
   const link = dialog?.querySelector("[data-wa]");
   if (dialog?.open && link?.dataset.product === product.id) link.href = waHref(productText(product));
 }
@@ -171,45 +224,12 @@ function swatchRow(product) {
 function openProduct(product) {
   const dialog = document.getElementById("product-dialog");
   if (!dialog) return;
-  const figure = dialog.querySelector("[data-figure]");
   const title = dialog.querySelector("[data-title]");
   const meta = dialog.querySelector("[data-meta]");
   const price = dialog.querySelector("[data-price]");
   const note = dialog.querySelector("[data-note]");
   const link = dialog.querySelector("[data-wa]");
-  figure.replaceChildren();
-  const angles = Array.isArray(product.photos) ? product.photos.filter(Boolean) : [];
-  if (product.image || variantsOf(product).length) {
-    const img = el("img");
-    img.dataset.photo = product.id;
-    figure.append(img);
-    paintImage(img, product);
-    if (angles.length > 1) {
-      const row = el("div", "angle-row");
-      angles.forEach((src) => {
-        const button = el("button", "angle");
-        button.type = "button";
-        const thumb = document.createElement("img");
-        thumb.src = src;
-        thumb.alt = "";
-        button.append(thumb);
-        button.addEventListener("click", (event) => {
-          event.stopPropagation();
-          img.src = src;
-          row.querySelectorAll(".angle").forEach((item) => item.classList.toggle("is-on", item === button));
-        });
-        row.append(button);
-      });
-      const shown = angles.findIndex((src) => img.src.endsWith(src));
-      const buttons = row.querySelectorAll(".angle");
-      (buttons[shown] || buttons[0]).classList.add("is-on");
-      figure.append(row);
-    }
-  } else {
-    const ph = el("div", "ph ph-lg");
-    ph.append(glassesMark(), el("span", "", "Foto em breve"));
-    figure.append(ph);
-  }
+  paintFigure(product);
   dialog.querySelectorAll(".dialog-copy .swatches").forEach((row) => row.remove());
   const colors = swatchRow(product);
   if (colors) meta.before(colors);
