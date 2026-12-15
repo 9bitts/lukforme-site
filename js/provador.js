@@ -80,7 +80,14 @@ function loadImage(src) {
   return pending;
 }
 
-function metrics(image, frame) {
+function metrics(image, frame, color) {
+  if (color && color.centerDist > 0.3 && color.centerDist < 0.65) {
+    return {
+      anchorX: color.anchorX * image.naturalWidth,
+      anchorY: color.anchorY * image.naturalHeight,
+      centerDist: color.centerDist * image.naturalWidth
+    };
+  }
   const total = 2 * frame.horizontal + frame.bridge;
   const span = (frame.horizontal + frame.bridge) / total;
   return {
@@ -137,7 +144,7 @@ function draw() {
   }
   if (!frame || !color || !color.ready) return;
   const image = color.ready;
-  const placed = metrics(image, frame);
+  const placed = metrics(image, frame, color);
   if (!state.photo) {
     const scale = (canvas.width * 0.82) / image.naturalWidth * state.userScale;
     drawImage(image, canvas.width / 2, canvas.height / 2, 0, scale);
@@ -149,7 +156,7 @@ function draw() {
     angle: 0,
     pupilDist: canvas.width * 0.32
   };
-  const scale = (fit.pupilDist / placed.centerDist) * state.userScale;
+  const scale = (fit.pupilDist / placed.centerDist) * state.userScale * 1.12;
   ctx.save();
   ctx.translate(fit.x + state.dx, fit.y + state.dy);
   ctx.rotate(fit.angle);

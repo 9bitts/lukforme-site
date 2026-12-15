@@ -182,6 +182,110 @@ def background_mask(rgb, loose):
     return exterior | clear, bg
 
 
+def open_lenses(rgb, alpha):
+    """Deixa a área da lente semitransparente e tira a haste que aparece atrás do vidro."""
+    solid = alpha > 180
+    if int(solid.sum()) < 80:
+        return alpha, None
+    transparent = alpha < 30
+    holes, _ = ndimage.label(transparent)
+    border = np.unique(np.concatenate([holes[0], holes[-1], holes[:, 0], holes[:, -1]]))
+    border = border[border != 0]
+    enclosed = transparent & ~np.isin(holes, border) if border.size else transparent
+    if int(enclosed.sum()) > int(solid.sum()) * 0.35:
+        return alpha, None
+    outer = transparent & ~enclosed
+    rim = ndimage.binary_dilation(outer, iterations=3) & solid
+    dist = ndimage.distance_transform_edt(solid)
+    inside = dist[solid]
+    if inside.size == 0:
+        return alpha, None
+    core_level = max(5.0, float(np.percentile(inside, 72)))
+    cores = dist >= core_level
+    labeled, count = ndimage.label(cores)
+    if count == 0:
+        return alpha, None
+    height, width = solid.shape
+    ys, xs = np.where(solid)
+    top, bottom = int(ys.min()), int(ys.max())
+    band = (top + bottom) / 2
+    pieces = []
+    for index in range(1, count + 1):
+        component = labeled == index
+        area = int(component.sum())
+        if area < 30:
+            continue
+        cy, cx = ndimage.center_of_mass(component)
+        if cy > band + (bottom - top) * 0.18:
+            continue
+        pieces.append((area, cx, cy, component))
+    if len(pieces) < 2:
+        return alpha, None
+    pieces.sort(key=lambda item: item[1])
+    left = max(pieces[: len(pieces) // 2], key=lambda item: item[0])
+    right = max(pieces[len(pieces) // 2 :], key=lambda item: item[0])
+    if right[1] - left[1] < width * 0.12:
+        return alpha, None
+
+    lens = np.zeros(solid.shape, dtype=bool)
+    luma = rgb.mean(axis=2)
+    reach2 = (abs(float(right[1]) - float(left[1])) * 0.4) ** 2
+    for _, cx, cy, component in (left, right):
+        seed = component & solid
+        lens_luma = float(np.median(luma[seed]))
+        lens_color = np.median(rgb[seed], axis=0)
+        grown = seed.copy()
+        edge = ndimage.binary_dilation(grown) & solid & ~grown
+        ys_e, xs_e = np.where(edge)
+        queue = list(zip(ys_e.tolist(), xs_e.tolist()))
+        seen = grown.copy()
+        while queue:
+            y, x = queue.pop()
+            for ny, nx in ((y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1)):
+                if ny < 0 or nx < 0 or ny >= height or nx >= width or seen[ny, nx] or not solid[ny, nx] or rim[ny, nx]:
+                    continue
+                if (ny - cy) ** 2 + (nx - cx) ** 2 > reach2:
+                    continue
+                color_gap = float(np.linalg.norm(rgb[ny, nx] - lens_color))
+                darker = luma[ny, nx] < lens_luma * 0.72 and color_gap > 28
+                if darker:
+                    continue
+                seen[ny, nx] = True
+                grown[ny, nx] = True
+                queue.append((ny, nx))
+        if int(grown.sum()) >= 3:
+            from scipy.spatial import ConvexHull
+            from skimage.draw import polygon
+            points = np.column_stack(np.where(grown))
+            hull = ConvexHull(points)
+            vertices = points[hull.vertices]
+            rows, cols = polygon(vertices[:, 0], vertices[:, 1], solid.shape)
+            cover = np.zeros(solid.shape, dtype=bool)
+            cover[rows, cols] = True
+            grown = cover & ~rim
+        lens |= grown
+
+    tint = alpha.copy()
+    cores = left[3] | right[3]
+    glass = cores if np.any(cores) else lens
+    lens_color = np.median(rgb[glass], axis=0)
+    lens_luma = float(np.median(luma[glass]))
+    tint_alpha = 46 if lens_luma > 80 else 72
+    if int(lens.sum()) < int(solid.sum()) * 0.85:
+        rgb[lens] = lens_color
+        tint[lens] = tint_alpha
+    centers = []
+    for _, cx, cy, _ in (left, right):
+        centers.append((float(cx), float(cy)))
+    span = ((centers[0][0] - centers[1][0]) ** 2 + (centers[0][1] - centers[1][1]) ** 2) ** 0.5
+    anchor = (
+        (centers[0][0] + centers[1][0]) / 2,
+        (centers[0][1] + centers[1][1]) / 2,
+        span,
+    )
+    return tint, anchor
+
+
 def cut(rgb):
     mask, _ = background_mask(rgb, loose=True)
     opaque = ~mask
@@ -202,6 +306,7 @@ def cut(rgb):
         for index in range(1, count + 1):
             if sizes[index] < biggest * 0.04:
                 soft[pieces == index] = 0
+    soft, anchor = open_lenses(rgb, soft)
     ys, xs = np.where(soft > 16)
     if xs.size == 0:
         raise RuntimeError("recorte vazio")
@@ -212,8 +317,17 @@ def cut(rgb):
     right = min(soft.shape[1], int(xs.max()) + pad + 1)
     crop = rgb[top:bottom, left:right].astype(np.uint8)
     crop_alpha = soft[top:bottom, left:right]
+    placed = None
+    if anchor:
+        crop_w = max(1, right - left)
+        crop_h = max(1, bottom - top)
+        placed = {
+            "anchorX": round((anchor[0] - left) / crop_w, 4),
+            "anchorY": round((anchor[1] - top) / crop_h, 4),
+            "centerDist": round(anchor[2] / crop_w, 4),
+        }
     out = np.dstack([crop, crop_alpha])
-    return Image.fromarray(out, "RGBA"), float((soft > 16).mean())
+    return Image.fromarray(out, "RGBA"), float((soft > 16).mean()), placed
 
 
 def main():
@@ -224,12 +338,16 @@ def main():
         colors = []
         for name, color, source in frame["colors"]:
             rgb = load_rgb(source)
-            image, ratio = cut(rgb)
+            image, ratio, placed = cut(rgb)
             slug = f"{frame['code'].lower()}-{name.lower().replace(' ', '-')}.png"
             image.save(OUT / slug, "PNG", optimize=True)
-            colors.append({"name": name, "color": color, "image": f"/assets/provador/frames/{slug}"})
+            entry = {"name": name, "color": color, "image": f"/assets/provador/frames/{slug}?v=5"}
+            sane = placed and 0.42 <= placed["anchorX"] <= 0.58 and 0.34 <= placed["anchorY"] <= 0.62 and 0.32 <= placed["centerDist"] <= 0.62
+            if sane:
+                entry.update(placed)
+            colors.append(entry)
             thumbs.append((image, f"{frame['code']} {name}", ratio))
-            print(f"{slug} opaco={ratio:.3f} {image.size}")
+            print(f"{slug} opaco={ratio:.3f} {image.size} {placed}")
         catalog.append(
             {
                 "code": frame["code"],
@@ -249,16 +367,23 @@ def main():
     label = 28
     cols = 5
     rows = int(np.ceil(len(thumbs) / cols))
-    sheet = Image.new("RGB", (cols * cell, rows * (cell + label)), (196, 164, 132))
+    sheet = Image.new("RGB", (cols * cell, rows * (cell + label)), (232, 228, 222))
     draw = ImageDraw.Draw(sheet)
     for index, (image, title, ratio) in enumerate(thumbs):
         column = index % cols
         row = index // cols
         x = column * cell
         y = row * (cell + label)
+        tile = Image.new("RGB", (cell, cell), (232, 228, 222))
+        checker = ImageDraw.Draw(tile)
+        for gy in range(0, cell, 12):
+            for gx in range(0, cell, 12):
+                if (gx // 12 + gy // 12) % 2 == 0:
+                    checker.rectangle((gx, gy, gx + 12, gy + 12), fill=(186, 214, 196))
         fitted = image.copy()
         fitted.thumbnail((cell - 16, cell - 16), Image.Resampling.LANCZOS)
-        sheet.paste(fitted, (x + (cell - fitted.width) // 2, y + (cell - fitted.height) // 2), fitted)
+        tile.paste(fitted, ((cell - fitted.width) // 2, (cell - fitted.height) // 2), fitted)
+        sheet.paste(tile, (x, y))
         draw.text((x + 8, y + cell + 6), f"{title} {ratio:.0%}", fill=(28, 23, 18))
     preview = ROOT / "_crops" / "provador-preview.png"
     preview.parent.mkdir(parents=True, exist_ok=True)
