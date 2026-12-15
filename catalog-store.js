@@ -135,34 +135,58 @@ function load() {
     raw = null;
   }
   const removed = readRemoved();
-  const seed = readSeed().filter((item) => !wasRemoved(item, removed));
-  let source = Array.isArray(raw) && raw.length ? raw : seed;
-  let added = false;
-  if (Array.isArray(raw) && raw.length) {
-    const codes = new Set(source.map((item) => String(item.code || "").toLowerCase()));
-    const extra = seed.filter((item) => item && item.code && !codes.has(String(item.code).toLowerCase()));
-    if (extra.length) {
-      source = source.concat(extra);
-      added = true;
+  const fromFile = Array.isArray(raw) ? raw : [];
+  const seen = { ids: new Set(), codes: new Set() };
+  const suppressed = new Set();
+  const source = [];
+  let changed = !fromFile.length;
+
+  function take(item, fromSeed) {
+    const product = normalize(item || {});
+    const code = product.code.toLowerCase();
+    if (!product.id || !product.code) return false;
+    if (fromSeed ? wasRemoved(product, removed) : removed.ids.has(product.id)) return false;
+    if (seen.ids.has(product.id) || seen.codes.has(code)) {
+      if (code) suppressed.add(code);
+      seen.ids.add(product.id);
+      return false;
     }
+    seen.ids.add(product.id);
+    seen.codes.add(code);
+    source.push(product);
+    return true;
   }
-  products = source.map(normalize).filter((item) => item.id && item.code);
-  const enriched = applyEnrichment(removed);
-  if (!Array.isArray(raw) || !raw.length || added || enriched) saveFile();
+
+  if (fromFile.length) {
+    for (const item of fromFile) {
+      if (!take(item, false)) changed = true;
+    }
+    for (const item of readSeed()) {
+      if (take(item, true)) changed = true;
+    }
+  } else {
+    for (const item of readSeed()) take(item, true);
+  }
+
+  products = source;
+  const enriched = applyEnrichment(removed, suppressed);
+  if (changed || enriched) saveFile();
   return products;
 }
 
-function applyEnrichment(removed) {
+function applyEnrichment(removed, suppressed) {
   const rows = readCatalogFile(ENRICH_FILE, "LUK_ENRICH");
   if (!rows.length) return false;
   let changed = false;
   for (const raw of rows) {
     if (!raw || !raw.code) continue;
     const code = String(raw.code).toLowerCase();
+    if (suppressed && suppressed.has(code)) continue;
     const current = products.find((item) => String(item.code).toLowerCase() === code);
     if (!current) {
       const product = normalize(raw);
       if (!product.id || !product.code || wasRemoved(product, removed)) continue;
+      if (products.some((item) => item.id === product.id || item.code.toLowerCase() === product.code.toLowerCase())) continue;
       products.push(product);
       changed = true;
       continue;
@@ -347,17 +371,40 @@ function applyEdit(current, input) {
   return next;
 }
 
+function relatedCodes(product) {
+  const codes = new Set();
+  if (product.code) codes.add(product.code.toLowerCase());
+  const id = String(product.id || "");
+  for (const item of readSeed()) {
+    if (String(item.id || "") === id && item.code) codes.add(String(item.code).toLowerCase());
+  }
+  for (const item of readCatalogFile(ENRICH_FILE, "LUK_ENRICH")) {
+    const code = String(item.code || "").toLowerCase();
+    if (!code) continue;
+    if (String(item.id || "") === id || codes.has(code)) codes.add(code);
+  }
+  return codes;
+}
+
 function remove(id) {
-  const index = products.findIndex((item) => item.id === id);
-  if (index < 0) throw Object.assign(new Error("Não encontrei essa armação."), { status: 404 });
-  const current = products[index];
-  products.splice(index, 1);
+  const key = String(id || "");
+  const matches = products.filter((item) => item.id === key);
+  if (!matches.length) throw Object.assign(new Error("Não encontrei essa armação."), { status: 404 });
+  const ids = new Set(matches.map((item) => item.id));
+  const codes = new Set(matches.map((item) => item.code.toLowerCase()).filter(Boolean));
+  for (const item of products) {
+    if (codes.has(item.code.toLowerCase())) ids.add(item.id);
+  }
+  const gone = products.filter((item) => ids.has(item.id));
+  products = products.filter((item) => !ids.has(item.id));
   saveFile();
   const removed = readRemoved();
-  if (current.id) removed.ids.add(String(current.id));
-  if (current.code) removed.codes.add(String(current.code).toLowerCase());
+  for (const item of gone) {
+    if (item.id) removed.ids.add(String(item.id));
+    for (const code of relatedCodes(item)) removed.codes.add(code);
+  }
   writeRemoved(removed);
-  return { id: current.id, code: current.code };
+  return { id: gone[0].id, code: gone[0].code, ids: [...ids] };
 }
 
 function takenCode(code, exceptId) {

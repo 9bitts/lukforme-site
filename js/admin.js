@@ -1711,11 +1711,12 @@ async function removeProduct() {
   const label = draft.title && draft.title !== "Sem nome" ? `${draft.title} (${draft.code})` : draft.code;
   if (!window.confirm(`Excluir ${label}? A armação sai do admin e do site.`)) return;
   try {
-    await api(`/api/admin/products/${encodeURIComponent(draft.id)}`, { method: "DELETE" });
-    selected.delete(draft.id);
-    products = products.filter((item) => item.id !== draft.id);
+    const data = await api(`/api/admin/products/${encodeURIComponent(draft.id)}`, { method: "DELETE" });
+    const gone = new Set(data.ids && data.ids.length ? data.ids : [draft.id]);
+    gone.forEach((id) => selected.delete(id));
+    products = products.filter((item) => !gone.has(item.id));
     draft = null;
-    status = "";
+    status = "Excluída do admin e do site.";
     editorStamp = "";
     writeHash(true);
   } catch (error) {

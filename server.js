@@ -1061,9 +1061,13 @@ function handleAdminDelete(req, res, id) {
     return;
   }
   if (!requireAdmin(req, res)) return;
-  const result = store.remove(id);
-  catalog = store.publicList();
-  sendJson(res, 200, result);
+  try {
+    const result = store.remove(id);
+    catalog = store.publicList();
+    sendJson(res, 200, result);
+  } catch (error) {
+    fail(res, error);
+  }
 }
 
 async function saveFinance(req, res, write, writeMany) {
