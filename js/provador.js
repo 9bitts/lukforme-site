@@ -270,6 +270,7 @@ async function usePhoto(file) {
   scaleNode.value = "100";
   canvas.width = photo.width;
   canvas.height = photo.height;
+  fitCanvas();
   draw();
   setStatus("Procurando o rosto…");
   try {
@@ -292,6 +293,24 @@ function watchFile(input) {
     input.value = "";
     if (file) usePhoto(file);
   });
+}
+
+function fitCanvas() {
+  const maxWidth = canvas.parentElement.clientWidth;
+  if (!maxWidth || !canvas.width || !canvas.height) return;
+  const phone = window.matchMedia("(max-width: 760px)").matches;
+  const maxHeight = phone
+    ? Math.max(240, Math.round(window.innerHeight * 0.46))
+    : Math.min(640, Math.round(window.innerHeight * 0.7));
+  const ratio = canvas.width / canvas.height;
+  let displayWidth = maxWidth;
+  let displayHeight = displayWidth / ratio;
+  if (displayHeight > maxHeight) {
+    displayHeight = maxHeight;
+    displayWidth = displayHeight * ratio;
+  }
+  canvas.style.width = `${Math.round(displayWidth)}px`;
+  canvas.style.height = `${Math.round(displayHeight)}px`;
 }
 
 function pointerScale() {
@@ -356,14 +375,26 @@ if (toggle && nav) {
     document.body.classList.toggle("nav-open", open);
     if (label) label.textContent = open ? "Fechar menu" : "Abrir menu";
   });
+  nav.querySelectorAll("a").forEach((link) => {
+    link.addEventListener("click", () => {
+      toggle.setAttribute("aria-expanded", "false");
+      nav.classList.remove("is-open");
+      document.body.classList.remove("nav-open");
+      if (label) label.textContent = "Abrir menu";
+    });
+  });
 }
 
 const year = document.getElementById("ano");
 if (year) year.textContent = String(new Date().getFullYear());
 
-renderRail().catch(() => {
+renderRail().then(() => {
+  fitCanvas();
+}).catch(() => {
   setStatus("Não consegui abrir as armações.");
 });
+
+window.addEventListener("resize", fitCanvas);
 
 loadLandmarker()
   .then(() => {

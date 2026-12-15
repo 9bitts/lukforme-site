@@ -9,7 +9,16 @@
   margin-top: 1.6rem;
 }
 
+.provador-stage,
+.provador-pick,
 .stage {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.stage {
+  display: flex;
+  justify-content: center;
   background: #ebe4da;
   border-radius: var(--radius);
   overflow: hidden;
@@ -19,6 +28,7 @@
 .stage canvas {
   width: 100%;
   height: auto;
+  max-width: 100%;
   display: block;
   touch-action: none;
   cursor: grab;
@@ -131,5 +141,101 @@
   .provador-layout {
     grid-template-columns: minmax(0, 520px) minmax(280px, 1fr);
     gap: 2.4rem;
+  }
+}
+
+@media (max-width: 760px) {
+  body:has(.provador) .site-header {
+    flex-wrap: nowrap;
+    align-items: center;
+    padding-bottom: 0.7rem;
+  }
+
+  body:has(.provador) .nav-toggle {
+    display: inline-block;
+    order: 2;
+    flex: 0 0 44px;
+  }
+
+  body:has(.provador) .header-wa { display: none; }
+
+  body:has(.provador) .site-nav {
+    display: none;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    flex: none;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 0.35rem 5vw 0.85rem;
+    background: #f6f3ee;
+    z-index: 30;
+    border-bottom: 1px solid rgba(28, 23, 18, 0.08);
+    box-shadow: 0 16px 30px rgba(28, 23, 18, 0.06);
+  }
+
+  body:has(.provador) .site-nav.is-open { display: flex; }
+
+  body:has(.provador) .site-nav a {
+    padding: 0.85rem 0;
+    border-bottom: 1px solid rgba(28, 23, 18, 0.08);
+    font-size: 1rem;
+  }
+
+  .provador.section {
+    padding: 1.35rem 0 calc(1.6rem + env(safe-area-inset-bottom));
+  }
+
+  .provador .wrap {
+    width: min(1180px, calc(100% - 1.25rem));
+  }
+
+  .provador h1 {
+    font-size: 2rem;
+  }
+
+  .provador .lede {
+    margin-top: 0.65rem;
+    font-size: 1rem;
+  }
+
+  .provador-layout { margin-top: 1.1rem; gap: 1.25rem; }
+
+  .provador-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .provador-actions .btn {
+    width: 100%;
+    padding-left: 0.7rem;
+    padding-right: 0.7rem;
+  }
+
+  .provador-actions .btn:last-child { grid-column: 1 / -1; }
+
+  .size-control input[type="range"] {
+    height: 2rem;
+  }
+
+  .provador-pick .swatch {
+    width: 40px;
+    height: 40px;
+  }
+
+  .provador-pick .btn-gold {
+    width: 100%;
+  }
+
+  .rail {
+    scroll-snap-type: x mandatory;
+    margin-right: -0.15rem;
+    padding-bottom: 0.85rem;
+  }
+
+  .rail button {
+    scroll-snap-align: start;
   }
 }
