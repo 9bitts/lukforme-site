@@ -17,7 +17,7 @@ const SECURITY = {
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "strict-origin-when-cross-origin",
   "X-XSS-Protection": "1; mode=block",
-  "Content-Security-Policy": "default-src 'self'; img-src 'self' data: https: *; style-src 'self' 'unsafe-inline' https: *; script-src 'self' 'unsafe-inline' https: *; font-src 'self' data: https: *; connect-src 'self' https: *; media-src 'self' https: *; object-src 'none'; frame-src 'self' https: *; base-uri 'self'"
+  "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob: https: *; style-src 'self' 'unsafe-inline' https: *; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https: *; worker-src 'self' blob:; font-src 'self' data: https: *; connect-src 'self' https: *; media-src 'self' https: *; object-src 'none'; frame-src 'self' https: *; base-uri 'self'"
 };
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -33,6 +33,9 @@ const MIME = {
   ".ico": "image/x-icon",
   ".txt": "text/plain; charset=utf-8",
   ".json": "application/json; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".wasm": "application/wasm",
+  ".task": "application/octet-stream",
   ".woff2": "font/woff2"
 };
 
@@ -1259,8 +1262,10 @@ function serveStatic(req, res, pathname) {
     return;
   }
 
-  const type = MIME[path.extname(file).toLowerCase()] || "application/octet-stream";
+  const ext = path.extname(file).toLowerCase();
+  const type = MIME[ext] || "application/octet-stream";
   const headers = { ...SECURITY, "Content-Type": type, "Accept-Ranges": "bytes" };
+  if (ext === ".wasm" || ext === ".task") headers["Cache-Control"] = "public, max-age=2592000";
   const range = req.headers.range;
   if (range && stat.size) {
     const match = /^bytes=(\d*)-(\d*)$/.exec(range);

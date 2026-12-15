@@ -1,0 +1,135 @@
+.provador h1 {
+  font-size: clamp(2.1rem, 4.4vw, 3.5rem);
+}
+
+.provador-layout {
+  display: grid;
+  gap: 1.8rem;
+  align-items: start;
+  margin-top: 1.6rem;
+}
+
+.stage {
+  background: #ebe4da;
+  border-radius: var(--radius);
+  overflow: hidden;
+  border: 1px solid rgba(28, 23, 18, 0.08);
+}
+
+.stage canvas {
+  width: 100%;
+  height: auto;
+  display: block;
+  touch-action: none;
+  cursor: grab;
+  background: #ebe4da;
+}
+
+.stage canvas:active { cursor: grabbing; }
+
+.provador-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+  margin-top: 0.9rem;
+}
+
+.size-control {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.8rem;
+  align-items: center;
+  margin-top: 0.9rem;
+  color: var(--text-dim);
+  font-size: 0.92rem;
+}
+
+.size-control input { width: 100%; accent-color: var(--accent); }
+
+.provador-status {
+  min-height: 1.5em;
+  margin: 0.7rem 0 0;
+  color: var(--text-dim);
+  font-weight: 400;
+}
+
+.provador-pick .price { margin: 0.2rem 0 0.8rem; font-size: 1.35rem; }
+
+.provador-pick .swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-bottom: 0.9rem;
+}
+
+.provador-pick .swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px rgba(28, 23, 18, 0.25);
+  padding: 0;
+  cursor: pointer;
+}
+
+.provador-pick .swatch[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.rail {
+  display: flex;
+  gap: 0.65rem;
+  overflow-x: auto;
+  padding: 0.15rem 0.15rem 0.7rem;
+  margin-bottom: 1rem;
+}
+
+.rail button {
+  flex: 0 0 108px;
+  border: 1px solid var(--border);
+  background: #fff;
+  border-radius: 14px;
+  padding: 0.4rem 0.4rem 0.5rem;
+  cursor: pointer;
+  text-align: left;
+}
+
+.rail button[aria-pressed="true"] { border-color: var(--accent); }
+
+.rail img {
+  width: 100%;
+  height: 62px;
+  object-fit: contain;
+}
+
+.rail b, .rail small {
+  display: block;
+  line-height: 1.2;
+}
+
+.rail b {
+  margin-top: 0.25rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.rail small {
+  color: var(--text-dim);
+  font-size: 0.72rem;
+}
+
+.provador-pick .btn-gold { margin-top: 0.2rem; }
+
+.provador-note {
+  margin: 0.85rem 0 0;
+  color: var(--text-dim);
+  font-size: 0.92rem;
+  font-weight: 300;
+}
+
+@media (min-width: 900px) {
+  .provador-layout {
+    grid-template-columns: minmax(0, 520px) minmax(280px, 1fr);
+    gap: 2.4rem;
+  }
+}
