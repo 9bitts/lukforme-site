@@ -458,17 +458,23 @@ function readBody(req, limit = 8192) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
+    let failed = false;
     req.on("data", (chunk) => {
+      if (failed) return;
       size += chunk.length;
       if (size > limit) {
+        failed = true;
         reject(Object.assign(new Error("Pedido grande demais."), { status: 413 }));
-        req.destroy();
         return;
       }
       chunks.push(chunk);
     });
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-    req.on("error", reject);
+    req.on("end", () => {
+      if (!failed) resolve(Buffer.concat(chunks).toString("utf8"));
+    });
+    req.on("error", (error) => {
+      if (!failed) reject(error);
+    });
   });
 }
 

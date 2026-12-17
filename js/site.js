@@ -114,6 +114,12 @@ function selectedVariant(product) {
   return variants[index] || null;
 }
 
+function photoUrl(src) {
+  const value = String(src || "");
+  if (!value || /^(data:|blob:|https?:|\/)/i.test(value)) return value;
+  return `/${value}`;
+}
+
 function colorPhotos(product) {
   const variant = selectedVariant(product);
   const own = variant && Array.isArray(variant.photos) ? variant.photos.filter(Boolean) : [];
@@ -127,7 +133,7 @@ function colorPhotos(product) {
 function paintImage(img, product) {
   const photos = colorPhotos(product);
   const variant = selectedVariant(product);
-  img.src = photos[0] || "";
+  img.src = photoUrl(photos[0] || "");
   img.alt = variant
     ? `Armação ${displayName(product)} ${product.code}, cor ${variant.name}`
     : `Armação ${displayName(product)} ${product.code}`;
@@ -158,7 +164,7 @@ function paintFigure(product) {
   }
   const img = el("img");
   img.dataset.photo = product.id;
-  img.src = photos[0];
+  img.src = photoUrl(photos[0]);
   img.alt = selectedVariant(product)
     ? `Armação ${displayName(product)} ${product.code}, cor ${selectedVariant(product).name}`
     : `Armação ${displayName(product)} ${product.code}`;
@@ -169,12 +175,12 @@ function paintFigure(product) {
     const button = el("button", `angle${index === 0 ? " is-on" : ""}`);
     button.type = "button";
     const thumb = document.createElement("img");
-    thumb.src = src;
+    thumb.src = photoUrl(src);
     thumb.alt = "";
     button.append(thumb);
     button.addEventListener("click", (event) => {
       event.stopPropagation();
-      img.src = src;
+      img.src = photoUrl(src);
       row.querySelectorAll(".angle").forEach((item) => item.classList.toggle("is-on", item === button));
     });
     row.append(button);

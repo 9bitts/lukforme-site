@@ -135,6 +135,7 @@ let group = "todos";
 let lens = "";
 let sort = "entrada";
 let status = "";
+let photoJobs = 0;
 let financeMonth = "tudo";
 let financeBook = "geral";
 let financeQuery = "";
@@ -1078,7 +1079,9 @@ function refreshCatalog() {
   const stamp = catalogStamp();
   if (stamp !== editorStamp) {
     editorStamp = stamp;
+    const y = window.scrollY;
     fillEditor(main.querySelector(".admin-editor"));
+    window.scrollTo(0, y);
   }
 }
 
@@ -1184,7 +1187,7 @@ function fillCatalogList(list) {
     const src = cover(product);
     if (src) {
       const img = document.createElement("img");
-      img.src = src;
+      img.src = photoUrl(src);
       img.alt = "Ampliar a foto do óculos";
       img.className = "admin-zoom";
       img.title = "Ampliar foto";
@@ -1372,7 +1375,7 @@ function editorForm() {
   internal.append(costField(), choiceField("Material", "material", choices("material", [])), choiceField("Formato", "shape", SHAPES), textField("Público", "audience", 40));
   const internalMore = el("div", "admin-grid");
   internalMore.append(textField("Fornecedor", "supplier", 40), textField("Tamanho", "fit", 8), textField("Detalhe", "detail", 80), textField("Pedir", "reorder", 20));
-  form.append(internal, internalMore, el("h2", "", "Cores"), el("p", "admin-meta", "Cada cor tem até 4 fotos. A primeira aparece quando a pessoa escolhe essa cor."));
+  form.append(internal, internalMore, el("h2", "", "Cores"), el("p", "admin-meta", "Cada cor tem até 4 fotos. A primeira é a capa dessa cor. Desmarque No site na cor que ainda está sem foto."));
   const colors = el("div", "admin-colors");
   (draft.variants || []).forEach((variant, index) => colors.append(colorRow(variant, index)));
   form.append(colors);
@@ -1396,8 +1399,10 @@ function editorForm() {
   const removeButton = el("button", "linkish admin-delete", "Excluir");
   removeButton.type = "button";
   removeButton.addEventListener("click", removeProduct);
-  actions.append(save, viewLink, copy, removeButton, el("p", "admin-status", status));
+  const note = el("p", `admin-status${statusLooksBad(status) ? " is-bad" : ""}`, status);
+  actions.append(save, viewLink, copy, removeButton, note);
   form.append(actions);
+  form.noValidate = true;
   form.addEventListener("submit", saveProduct);
   paintChecklist();
   return form;
@@ -1444,7 +1449,7 @@ function galleryField() {
     button.type = "button";
     button.title = "Ampliar foto";
     const img = document.createElement("img");
-    img.src = src;
+    img.src = photoUrl(src);
     img.alt = "Ampliar a foto do óculos";
     button.append(img);
     button.addEventListener("click", () => openPhoto(photos, index));
@@ -1475,7 +1480,7 @@ function galleryField() {
   });
   const file = document.createElement("input");
   file.type = "file";
-  file.accept = "image/jpeg,image/png,image/webp";
+  file.accept = "image/*";
   file.addEventListener("change", () => uploadInto(file, (image) => {
     if (!draft.photos.includes(image) && draft.photos.length < 12) draft.photos.push(image);
     if (!draft.image) draft.image = image;
@@ -1523,7 +1528,7 @@ function stepPhoto(delta) {
 function paintPhoto() {
   const view = photoView;
   const many = view.photos.length > 1;
-  view.img.src = view.photos[view.index];
+  view.img.src = photoUrl(view.photos[view.index]);
   view.prev.hidden = !many;
   view.next.hidden = !many;
   view.caption.hidden = !many;
@@ -1660,11 +1665,13 @@ function colorRow(variant, index) {
   const visible = document.createElement("input");
   visible.type = "checkbox";
   visible.checked = variant.visible !== false;
-  visible.title = "Aparece para escolher";
+  visible.title = "Desmarque se essa cor ainda não entra no site";
   visible.addEventListener("change", () => {
     variant.visible = visible.checked;
     paintChecklist();
   });
+  const flag = el("label", "admin-color-flag");
+  flag.append(visible, document.createTextNode("No site"));
   const name = document.createElement("input");
   name.value = variant.name || "";
   name.placeholder = "Nome da cor";
@@ -1684,7 +1691,7 @@ function colorRow(variant, index) {
     editorStamp = "";
     refreshCatalog();
   });
-  row.append(visible, name, label, color, remove);
+  row.append(flag, name, label, color, remove);
   const shots = el("div", "admin-color-shots");
   const current = colorShots(variant);
   for (let slot = 0; slot < 4; slot += 1) {
@@ -1693,7 +1700,7 @@ function colorRow(variant, index) {
     card.append(el("span", "", slot === 0 ? "Foto 1 · capa" : `Foto ${slot + 1}`));
     if (src) {
       const img = document.createElement("img");
-      img.src = src;
+      img.src = photoUrl(src);
       img.alt = `Foto ${slot + 1} da cor ${variant.name || ""}`;
       img.addEventListener("click", () => openPhoto(colorShots(variant), slot));
       card.append(img);
@@ -1702,14 +1709,22 @@ function colorRow(variant, index) {
     }
     const file = document.createElement("input");
     file.type = "file";
-    file.accept = "image/jpeg,image/png,image/webp";
-    file.addEventListener("change", () => uploadInto(file, (image) => {
-      putColorPhoto(variant, slot, image);
-      status = "Foto da cor enviada. Salve para publicar.";
-      editorStamp = "";
-      refreshCatalog();
-    }));
-    card.append(file);
+    file.accept = "image/*";
+    file.hidden = true;
+    const pick = el("button", "linkish", src ? "Trocar" : "Enviar foto");
+    pick.type = "button";
+    pick.addEventListener("click", () => file.click());
+    file.addEventListener("change", () => {
+      const chosen = file.files && file.files[0];
+      if (chosen) previewShot(card, chosen);
+      uploadInto(file, (image) => {
+        putColorPhoto(variant, slot, image);
+        status = "Foto da cor enviada. Salve para guardar.";
+        editorStamp = "";
+        refreshCatalog();
+      });
+    });
+    card.append(file, pick);
     if (src) {
       const clear = el("button", "linkish", "Tirar");
       clear.type = "button";
@@ -1728,33 +1743,149 @@ function colorRow(variant, index) {
   return row;
 }
 
+function photoUrl(src) {
+  const value = String(src || "");
+  if (!value || /^(data:|blob:|https?:|\/)/i.test(value)) return value;
+  return `/${value}`;
+}
+
+function statusLooksBad(text) {
+  return Boolean(text) && !/^(Salvo|Salvando|Enviando|Foto |Ordem das|Cópia|Excluíd|Armação nova|\d)/.test(text);
+}
+
+function paintAdminStatus() {
+  const statusNode = document.querySelector(".admin-editor .admin-status");
+  if (!statusNode) return;
+  statusNode.textContent = status;
+  statusNode.classList.toggle("is-bad", statusLooksBad(status));
+}
+
+function previewShot(card, file) {
+  const empty = card.querySelector(".admin-shot-empty");
+  if (empty) empty.remove();
+  let img = card.querySelector("img");
+  if (!img) {
+    img = document.createElement("img");
+    img.alt = "Foto escolhida";
+    card.insertBefore(img, card.querySelector("input"));
+  }
+  img.src = URL.createObjectURL(file);
+}
+
+function readBlob(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error("Não consegui ler essa foto."));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function decodePhotoElement(file) {
+  const url = URL.createObjectURL(file);
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve({ source: image, close: () => URL.revokeObjectURL(url) });
+    image.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("Não consegui abrir essa foto. Se for do iPhone, envie em JPG."));
+    };
+    image.src = url;
+  });
+}
+
+function decodePhoto(file) {
+  if (typeof createImageBitmap === "function") {
+    return createImageBitmap(file)
+      .then((bitmap) => ({ source: bitmap, close: () => bitmap.close && bitmap.close() }))
+      .catch(() => decodePhotoElement(file));
+  }
+  return decodePhotoElement(file);
+}
+
+async function preparePhoto(file) {
+  if (!file) throw new Error("Escolha uma foto.");
+  if (!file.size) throw new Error("Não consegui ler essa foto. Escolha de novo.");
+  if (file.size > 25 * 1024 * 1024) throw new Error("Essa foto passa de 25 MB. Escolha outra menor.");
+  const decoded = await decodePhoto(file);
+  try {
+    const sourceWidth = decoded.source.width || decoded.source.naturalWidth;
+    const sourceHeight = decoded.source.height || decoded.source.naturalHeight;
+    if (!sourceWidth || !sourceHeight) throw new Error("Não consegui abrir essa foto. Se for do iPhone, envie em JPG.");
+    const scale = Math.min(1, 1600 / Math.max(sourceWidth, sourceHeight));
+    const width = Math.max(1, Math.round(sourceWidth * scale));
+    const height = Math.max(1, Math.round(sourceHeight * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d", { alpha: false });
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(decoded.source, 0, 0, width, height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.82));
+    if (!blob || !blob.size) throw new Error("Não consegui preparar essa foto.");
+    const data = await readBlob(blob);
+    const base = String(file.name || "foto").replace(/\.[^.]+$/, "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "foto";
+    return { name: `${base}.jpg`, mime: "image/jpeg", data };
+  } finally {
+    decoded.close();
+  }
+}
+
+function waitPhotos() {
+  const start = Date.now();
+  return new Promise((resolve) => {
+    const tick = () => {
+      if (!photoJobs || Date.now() - start > 45000) resolve();
+      else setTimeout(tick, 150);
+    };
+    tick();
+  });
+}
+
 function uploadInto(input, done) {
   const file = input.files && input.files[0];
+  if (input) input.value = "";
   if (!file || !draft) return;
-  const reader = new FileReader();
-  reader.onload = async () => {
-    try {
-      const data = await api("/api/admin/upload", {
-        method: "POST",
-        body: JSON.stringify({ code: draft.code, name: file.name, mime: file.type, data: reader.result })
-      });
+  photoJobs += 1;
+  status = "Enviando a foto…";
+  paintAdminStatus();
+  preparePhoto(file)
+    .then((prepared) => api("/api/admin/upload", {
+      method: "POST",
+      body: JSON.stringify({ code: draft.code, name: prepared.name, mime: prepared.mime, data: prepared.data })
+    }))
+    .then((data) => {
+      if (!data.image) throw new Error("A foto não voltou do servidor.");
       done(data.image);
-    } catch (error) {
-      status = error.message;
+    })
+    .catch((error) => {
+      status = error.message || "Não consegui enviar a foto.";
       editorStamp = "";
       refreshCatalog();
-    }
-  };
-  reader.readAsDataURL(file);
+    })
+    .finally(() => {
+      photoJobs = Math.max(0, photoJobs - 1);
+    });
 }
 
 async function saveProduct(event) {
   event.preventDefault();
   const save = event.submitter;
   if (save) save.disabled = true;
+  if (photoJobs) {
+    status = "Enviando a foto…";
+    paintAdminStatus();
+    await waitPhotos();
+  }
+  if (photoJobs) {
+    status = "A foto ainda está indo. Espere ela aparecer e salve de novo.";
+    editorStamp = "";
+    refreshCatalog();
+    return;
+  }
   status = "Salvando…";
-  const statusNode = document.querySelector(".admin-editor .admin-status");
-  if (statusNode) statusNode.textContent = status;
+  paintAdminStatus();
   try {
     const data = await api(`/api/admin/products/${encodeURIComponent(draft.id)}`, { method: "PUT", body: JSON.stringify(draft) });
     const index = products.findIndex((item) => item.id === data.product.id);
@@ -1766,6 +1897,8 @@ async function saveProduct(event) {
   }
   editorStamp = "";
   refreshCatalog();
+  const saved = document.querySelector(".admin-editor .admin-status");
+  if (saved) saved.scrollIntoView({ block: "nearest" });
 }
 
 async function duplicateProduct() {
@@ -2098,7 +2231,10 @@ function sectionHead(title, copy, action, kind) {
   head.append(el("h2", "", title), el("p", "", copy));
   const button = el("button", "btn btn-dark", action);
   button.type = "button";
-  button.addEventListener("click", () => beginCreate(kind));
+  button.addEventListener("click", () => {
+    if (kind === "venda") goCaixaSale();
+    else beginCreate(kind);
+  });
   head.append(button);
   return head;
 }
@@ -2379,13 +2515,9 @@ function customerDetail() {
   const sell = el("button", "btn btn-dark", "Nova venda");
   sell.type = "button";
   sell.addEventListener("click", () => {
-    view = "financeiro";
-    financeBook = "vendas";
-    financeDraft = draftFromCustomer(customer.name);
     customerKey = "";
     financeStamp = "";
-    writeHash(false);
-    paint(true);
+    goCaixaSale(draftFromCustomer(customer.name));
   });
   wrap.append(sell);
   customer.sales.slice().reverse().forEach((sale) => {

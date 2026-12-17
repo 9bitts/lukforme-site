@@ -420,8 +420,10 @@ function applyEdit(current, input) {
     throw Object.assign(new Error("Uma das fotos de cor não foi encontrada."), { status: 422 });
   }
   const visible = next.variants.filter((variant) => variant.visible);
-  if (next.published && visible.some((variant) => !variant.image)) {
-    throw Object.assign(new Error("Cada cor que aparece na loja precisa de uma foto."), { status: 422 });
+  const missingPhoto = visible.find((variant) => !variant.image);
+  if (next.published && missingPhoto) {
+    const name = missingPhoto.name || "sem nome";
+    throw Object.assign(new Error(`A cor ${name} está marcada para o site e ainda não tem foto. Envie a foto ou desmarque No site.`), { status: 422 });
   }
   if (next.published && !next.image && !visible.some((variant) => variant.image)) {
     throw Object.assign(new Error("A armação precisa de uma foto para aparecer na loja."), { status: 422 });
@@ -611,11 +613,18 @@ function sniff(buffer) {
   if (buffer.length > 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return "image/jpeg";
   if (buffer.length > 8 && buffer[0] === 0x89 && buffer.toString("ascii", 1, 4) === "PNG") return "image/png";
   if (buffer.length > 12 && buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP") return "image/webp";
+  if (buffer.length > 12 && buffer.toString("ascii", 4, 8) === "ftyp") {
+    const brand = buffer.toString("ascii", 8, 12).toLowerCase();
+    if (brand.startsWith("hei") || brand === "mif1" || brand === "msf1") return "image/heic";
+  }
   return "";
 }
 
 function saveUpload(code, originalName, buffer, mime) {
   const sniffed = sniff(buffer);
+  if (sniffed === "image/heic") {
+    throw Object.assign(new Error("Essa foto está em HEIC, do iPhone. Envie de novo em JPG."), { status: 415 });
+  }
   const ext = { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp" }[sniffed];
   if (!ext) throw Object.assign(new Error("Use uma foto JPG, PNG ou WebP."), { status: 415 });
   if (!buffer.length || buffer.length > 5 * 1024 * 1024) {

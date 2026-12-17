@@ -369,6 +369,16 @@
   background: #fff;
   flex: 0 0 42px;
 }
+.admin-color-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: 0 0 auto;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+.admin-color-flag input { width: auto; }
 .admin-color input[type="file"] { flex: 1 1 150px; width: auto; min-width: 0; }
 .admin-color img { width: 72px; height: 48px; object-fit: contain; background: var(--photo); border-radius: 8px; flex: 0 0 auto; }
 .admin-color .admin-shot img { width: 100%; height: 72px; flex: none; cursor: zoom-in; }
@@ -384,7 +394,9 @@
   padding: 1rem 0 0.15rem;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0), #fff 30%);
 }
+.admin-editor .admin-status { flex: 1 0 100%; }
 .admin-status { margin: 0; color: var(--text-dim); font-size: 0.9rem; }
+.admin-status.is-bad { color: #7a3d36; font-weight: 650; }
 #admin form {
   display: flex;
   flex-direction: column;
