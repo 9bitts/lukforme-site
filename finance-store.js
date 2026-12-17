@@ -11,7 +11,7 @@ const SEED = path.join(ROOT, "js", "finance-seed.js");
 let book = emptyBook();
 
 function emptyBook() {
-  return { sales: [], purchases: [], statement: [], stock: [], tasks: [] };
+  return { sales: [], purchases: [], statement: [], stock: [], tasks: [], registers: [] };
 }
 
 function text(value, max) {
@@ -30,6 +30,22 @@ function day(value) {
   return match ? `${match[1]}-${match[2]}-${match[3]}` : "";
 }
 
+function businessDay(value) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).format(value || new Date());
+}
+
+function signed(value) {
+  if (value == null || value === "") return null;
+  const number = Number(value);
+  if (!Number.isFinite(number) || Math.abs(number) > 1000000) return null;
+  return Math.round(number * 100) / 100;
+}
+
 function freshId(prefix) {
   return `${prefix}-${crypto.randomBytes(4).toString("hex")}`;
 }
@@ -38,15 +54,71 @@ function fail(message, status = 422) {
   throw Object.assign(new Error(message), { status });
 }
 
+function rxText(value) {
+  return text(value, 12);
+}
+
+function normalizeEye(raw) {
+  const eye = raw && typeof raw === "object" ? raw : {};
+  return {
+    esf: rxText(eye.esf),
+    cil: rxText(eye.cil),
+    eixo: rxText(eye.eixo),
+    add: rxText(eye.add),
+    dnp: rxText(eye.dnp)
+  };
+}
+
+function normalizeRx(raw) {
+  const rx = raw && typeof raw === "object" ? raw : {};
+  return { od: normalizeEye(rx.od), oe: normalizeEye(rx.oe) };
+}
+
+function formatEye(label, eye) {
+  const bits = [
+    ["ESF", eye.esf],
+    ["CIL", eye.cil],
+    ["EIXO", eye.eixo],
+    ["ADD", eye.add],
+    ["DNP", eye.dnp]
+  ].filter((pair) => pair[1]).map(([name, value]) => `${name} ${value}`);
+  return bits.length ? `${label} ${bits.join(" ")}` : "";
+}
+
+function formatRx(rx) {
+  return [formatEye("OD", rx.od), formatEye("OE", rx.oe)].filter(Boolean).join("\n");
+}
+
+function normalizeFit(raw) {
+  const fit = raw && typeof raw === "object" ? raw : {};
+  return {
+    acoOd: rxText(fit.acoOd),
+    acoOe: rxText(fit.acoOe),
+    ponte: rxText(fit.ponte),
+    largura: rxText(fit.largura),
+    dm: rxText(fit.dm),
+    vertical: rxText(fit.vertical)
+  };
+}
+
 function normalizeSale(raw) {
-  const items = (Array.isArray(raw.items) ? raw.items : []).slice(0, 30).map((item) => ({
-    item: text(item.item, 80),
-    reference: text(item.reference, 80),
-    color: text(item.color, 40),
-    price: money(item.price) || 0,
-    discount: money(item.discount) || 0,
-    note: text(item.note, 180)
-  })).filter((item) => item.item || item.reference);
+  const items = (Array.isArray(raw.items) ? raw.items : []).slice(0, 30).map((item) => {
+    const coating = text(item.coating, 60);
+    return {
+      item: text(item.item, 80),
+      reference: text(item.reference, 80),
+      color: text(item.color, 40),
+      price: money(item.price) || 0,
+      discount: money(item.discount) || 0,
+      note: text(item.note, 180),
+      material: text(item.material, 40),
+      coating,
+      coatingNote: coating === "Outros" ? text(item.coatingNote, 60) : "",
+      lab: text(item.lab, 40)
+    };
+  }).filter((item) => item.item || item.reference);
+  const rx = normalizeRx(raw.rx);
+  const written = formatRx(rx);
   const gross = money(raw.gross) || 0;
   const fee = money(raw.fee) || 0;
   const status = raw.status === "a-pagar" ? "a-pagar" : "recebido";
@@ -69,8 +141,10 @@ function normalizeSale(raw) {
     birth: day(raw.birth),
     address: text(raw.address, 120),
     doctor: text(raw.doctor, 80),
-    prescription: text(raw.prescription, 240),
+    prescription: written || text(raw.prescription, 400),
+    rx,
     crm: text(raw.crm, 40),
+    fit: normalizeFit(raw.fit),
     serviceOrder: text(raw.serviceOrder, 40),
     arrival: day(raw.arrival),
     serviceDone: raw.serviceDone === true,
@@ -79,7 +153,25 @@ function normalizeSale(raw) {
       amount: money(part.amount) || 0
     })).filter((part) => part.method),
     orderNsu: text(raw.orderNsu, 80),
+    registerId: text(raw.registerId, 40),
+    createdAt: text(raw.createdAt, 40),
     items
+  };
+}
+
+function normalizeRegister(raw) {
+  const status = raw && raw.status === "fechado" ? "fechado" : "aberto";
+  return {
+    id: text(raw && raw.id, 40),
+    status,
+    day: day(raw && raw.day),
+    openedAt: text(raw && raw.openedAt, 40),
+    openingCash: money(raw && raw.openingCash) || 0,
+    closedAt: text(raw && raw.closedAt, 40),
+    countedCash: signed(raw && raw.countedCash),
+    expectedCash: signed(raw && raw.expectedCash),
+    difference: signed(raw && raw.difference),
+    note: text(raw && raw.note, 180)
   };
 }
 
@@ -151,7 +243,8 @@ function normalizeBook(raw) {
     purchases: (Array.isArray(source.purchases) ? source.purchases : []).map(normalizePurchase).filter((item) => item.id && item.description),
     statement: (Array.isArray(source.statement) ? source.statement : []).map(normalizeStatement).filter((item) => item.id),
     stock: (Array.isArray(source.stock) ? source.stock : []).map(normalizeStock).filter((item) => item.id && item.item),
-    tasks: (Array.isArray(source.tasks) ? source.tasks : []).map(normalizeTask).filter((item) => item.id && item.title)
+    tasks: (Array.isArray(source.tasks) ? source.tasks : []).map(normalizeTask).filter((item) => item.id && item.title),
+    registers: (Array.isArray(source.registers) ? source.registers : []).map(normalizeRegister).filter((item) => item.id && item.day)
   };
 }
 
@@ -244,7 +337,8 @@ function snapshot() {
     purchases: book.purchases.map((item) => structuredClone(item)),
     statement: book.statement.map((item) => structuredClone(item)),
     stock: book.stock.map((item) => structuredClone(item)),
-    tasks: book.tasks.map((item) => structuredClone(item))
+    tasks: book.tasks.map((item) => structuredClone(item)),
+    registers: book.registers.map((item) => structuredClone(item))
   };
 }
 
@@ -282,10 +376,93 @@ function placeSale(sale) {
   return sale;
 }
 
+function openRegisterNow() {
+  return book.registers.find((item) => item.status === "aberto") || null;
+}
+
+function isSiteSale(sale) {
+  return Boolean(sale.orderNsu) || sale.place === "Site";
+}
+
+function drawerCash(sale) {
+  if (!sale || sale.status === "a-pagar") return 0;
+  const parts = Array.isArray(sale.payments) ? sale.payments : [];
+  return round(parts.filter((part) => /^dinheiro$/i.test(part.method)).reduce((sum, part) => sum + (part.amount || 0), 0));
+}
+
+function expectedFor(register) {
+  const counter = book.sales.filter((sale) => sale.registerId === register.id);
+  return round(register.openingCash + counter.reduce((sum, sale) => sum + drawerCash(sale), 0));
+}
+
 function saveSale(input) {
-  const sale = placeSale(prepareSale(input));
+  const existing = input && input.id ? book.sales.find((item) => item.id === input.id) : null;
+  const next = { ...(input || {}) };
+  if (!existing) {
+    if (!text(next.orderNsu, 80)) {
+      const open = openRegisterNow();
+      if (!open) fail("Abra o caixa antes de lançar a venda.");
+      next.registerId = open.id;
+      next.place = "Loja";
+      next.date = open.day;
+    } else {
+      next.registerId = "";
+    }
+    next.createdAt = new Date().toISOString();
+  } else {
+    next.registerId = existing.registerId || "";
+    next.createdAt = existing.createdAt || "";
+  }
+  const sale = placeSale(prepareSale(next));
   save();
   return sale;
+}
+
+function openRegister(input = {}) {
+  if (openRegisterNow()) fail("Feche o caixa aberto antes de abrir outro.");
+  const openingCash = money(input.openingCash);
+  if (openingCash == null) fail("Informe o dinheiro na gaveta.");
+  const now = new Date();
+  const register = normalizeRegister({
+    id: freshId("caixa"),
+    status: "aberto",
+    day: businessDay(now),
+    openedAt: now.toISOString(),
+    openingCash,
+    note: ""
+  });
+  book.registers.push(register);
+  save();
+  return register;
+}
+
+function closeRegister(input = {}) {
+  const register = openRegisterNow();
+  if (!register || (input.id && input.id !== register.id)) fail("Não há caixa aberto.");
+  const counted = money(input.countedCash);
+  if (counted == null) fail("Informe o dinheiro contado.");
+  const expected = expectedFor(register);
+  register.status = "fechado";
+  register.closedAt = new Date().toISOString();
+  register.countedCash = counted;
+  register.expectedCash = expected;
+  register.difference = round(counted - expected);
+  register.note = text(input.note, 180);
+  save();
+  return register;
+}
+
+function registerSummary(id) {
+  const register = book.registers.find((item) => item.id === id);
+  if (!register) fail("Não encontrei esse caixa.", 404);
+  const counter = book.sales.filter((sale) => sale.registerId === register.id).map((sale) => structuredClone(sale));
+  const site = book.sales.filter((sale) => sale.date === register.day && isSiteSale(sale) && sale.registerId !== register.id).map((sale) => {
+    const copy = structuredClone(sale);
+    copy.late = register.status === "fechado" && Boolean(register.closedAt) && Boolean(sale.createdAt) && sale.createdAt > register.closedAt;
+    return copy;
+  });
+  const expectedCash = register.status === "fechado" && register.expectedCash != null ? register.expectedCash : expectedFor(register);
+  return { register: structuredClone(register), counter, site, expectedCash };
 }
 
 function saleFromOrder(order) {
@@ -555,13 +732,20 @@ function isLaboratory(item) {
   return /^lente\b|adapta/.test(kind);
 }
 
+function coatingName(item) {
+  if (item.coating === "Outros" && item.coatingNote) return item.coatingNote;
+  return item.coating || "";
+}
+
 function saleParts(sale) {
   const frames = [];
   const labs = [];
   for (const item of sale.items || []) {
     if (isLaboratory(item)) {
       const label = [item.reference || item.item, item.color].filter(Boolean).join(" ");
-      if (label) labs.push(label);
+      const detail = [item.material, coatingName(item), item.lab].filter(Boolean).join(" · ");
+      const line = [label, detail].filter(Boolean).join(" · ");
+      if (line) labs.push(line);
       continue;
     }
     if (!item.reference) continue;
@@ -570,13 +754,26 @@ function saleParts(sale) {
   return { reference: frames.join("\n"), laboratory: labs.join("\n") };
 }
 
+function eyeCells(sale, eye) {
+  const row = (sale.rx && sale.rx[eye]) || {};
+  return [row.esf || "", row.cil || "", row.eixo || "", row.add || "", row.dnp || ""];
+}
+
+function fitCells(sale) {
+  const fit = sale.fit || {};
+  return [fit.acoOd || "", fit.acoOe || "", fit.ponte || "", fit.largura || "", fit.dm || "", fit.vertical || ""];
+}
+
 function workbook(month) {
   const chosen = months().includes(month) ? month : "tudo";
   const rows = filtered(chosen);
   const summary = summarize(rows);
   const label = chosen === "tudo" ? "Tudo" : chosen;
   const sales = [[
-    "Data", "Nome", "Referência", "Laboratório", "O.S.", "Previsão", "Baixa", "Onde", "Pagamento", "Situação", "Venda", "Taxa", "Recebido", "Receita", "Médico", "CRM/CRO", "Obs"
+    "Data", "Nome", "Referência", "Laboratório", "O.S.", "Previsão", "Baixa", "Onde", "Pagamento", "Situação", "Venda", "Taxa", "Recebido", "Receita",
+    "OD ESF", "OD CIL", "OD EIXO", "OD ADD", "OD DNP", "OE ESF", "OE CIL", "OE EIXO", "OE ADD", "OE DNP",
+    "ACO OD", "ACO OE", "Ponte", "Largura", "DM", "Vertical",
+    "Médico", "CRM/CRO", "Obs"
   ]];
   for (const sale of rows.sales) {
     const parts = saleParts(sale);
@@ -586,13 +783,20 @@ function workbook(month) {
       sale.place, sale.payment,
       sale.status === "a-pagar" ? "A receber" : "Recebido",
       sale.gross, sale.fee, sale.received == null ? "" : sale.received,
-      sale.prescription, sale.doctor, sale.crm, sale.note
+      String(sale.prescription || "").replace(/\n/g, " | "),
+      ...eyeCells(sale, "od"),
+      ...eyeCells(sale, "oe"),
+      ...fitCells(sale),
+      sale.doctor, sale.crm, sale.note
     ]);
   }
-  const saleItems = [["Data", "Nome", "Item", "Referência", "Cor", "Preço", "Desconto", "Obs"]];
+  const saleItems = [["Data", "Nome", "Item", "Referência", "Cor", "Preço", "Desconto", "Material", "Antirreflexo", "Laboratório", "Obs"]];
   for (const sale of rows.sales) {
     for (const item of sale.items) {
-      saleItems.push([showDate(sale.date), sale.customer, item.item, item.reference, item.color, item.price, item.discount, item.note]);
+      saleItems.push([
+        showDate(sale.date), sale.customer, item.item, item.reference, item.color, item.price, item.discount,
+        item.material || "", coatingName(item), item.lab || "", item.note
+      ]);
     }
   }
   const purchases = [[
@@ -668,6 +872,9 @@ module.exports = {
   snapshot,
   saveSale,
   saleFromOrder,
+  openRegister,
+  closeRegister,
+  registerSummary,
   removeSale,
   savePurchase,
   savePurchases,

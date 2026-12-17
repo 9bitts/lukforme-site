@@ -170,6 +170,14 @@ const server = http.createServer((req, res) => {
     saveFinance(req, res, finance.saveSale).catch((error) => fail(res, error));
     return;
   }
+  if (pathname === "/api/admin/finance/registers/open" && req.method === "POST") {
+    saveFinance(req, res, finance.openRegister).catch((error) => fail(res, error));
+    return;
+  }
+  if (pathname === "/api/admin/finance/registers/close" && req.method === "POST") {
+    saveFinance(req, res, finance.closeRegister).catch((error) => fail(res, error));
+    return;
+  }
   if (pathname === "/api/admin/finance/purchases" && req.method === "POST") {
     saveFinance(req, res, finance.savePurchase, finance.savePurchases).catch((error) => fail(res, error));
     return;

@@ -531,6 +531,36 @@
 }
 .admin-photo-tools button:disabled { color: var(--text-dim); cursor: default; }
 .admin-finance-form h3 { margin: 1.1rem 0 0.3rem; font-size: 1rem; }
+.admin-steps {
+  display: flex;
+  gap: 0.4rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+.admin-steps li {
+  border-radius: 999px;
+  padding: 0.28rem 0.7rem;
+  background: var(--bg);
+  color: var(--text-dim);
+  font-size: 0.82rem;
+}
+.admin-steps li.is-on { background: #f8f1ea; color: #7a3d36; font-weight: 650; }
+.admin-caixa-band {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 0.9rem 1rem;
+  margin-bottom: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: #fbf8f4;
+}
+.admin-caixa-band p { margin: 0.2rem 0 0; }
+.admin-caixa-list p { margin: 0.25rem 0; }
+.admin-caixa-report h3 { margin: 1.1rem 0 0.3rem; font-size: 1rem; }
 .admin-sum { margin: 0.15rem 0 0.9rem; font-weight: 650; }
 .admin-service {
   padding: 0.85rem;
@@ -540,6 +570,50 @@
   background: #fbf8f4;
 }
 .admin-service .btn, .admin-service .linkish { margin: 0.35rem 0.7rem 0 0; }
+.admin-service h3 { margin: 0.85rem 0 0.35rem; font-size: 0.95rem; }
+.admin-service h3:first-child { margin-top: 0; }
+.admin-rx-wrap { grid-column: 1 / -1; margin-bottom: 0.85rem; overflow-x: auto; }
+.admin-rx-wrap > .admin-meta { margin-bottom: 0.45rem; }
+.admin-rx {
+  display: grid;
+  grid-template-columns: 2.1rem repeat(5, minmax(0, 1fr));
+  gap: 0.35rem;
+  align-items: center;
+}
+.admin-rx-head, .admin-rx-eye {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--text-dim);
+}
+.admin-rx-eye { text-align: left; }
+.admin-rx input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border);
+  background: #fff;
+  border-radius: 10px;
+  padding: 0.45rem 0.35rem;
+  text-align: center;
+  font: inherit;
+  font-size: 0.82rem;
+}
+.admin-rx input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-color: var(--accent);
+}
+.admin-rx-legacy { margin-top: 0.45rem; white-space: pre-line; }
+.admin-rx-read { white-space: pre-line; }
+.admin-lens {
+  flex: 1 1 100%;
+  display: grid;
+  gap: 0.15rem;
+  padding-top: 0.55rem;
+  border-top: 1px dashed var(--border);
+}
+.admin-lens[hidden] { display: none; }
+.admin-lens .admin-field { margin-bottom: 0.35rem; }
 .admin-viewer {
   position: fixed;
   inset: 0;

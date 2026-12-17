@@ -14,12 +14,33 @@ const CONTACT_REFS = [
   "Kit pinça + ventosa", "Kit estojo tradicional LC", "Kit estojo premium LC", "Kit estojo ultrassônico LC"
 ];
 const PAY_METHODS = ["Pix", "Crédito", "Débito", "Dinheiro", "Boleto"];
+const LENS_MATERIALS = ["Resina", "1.60", "Policarbonato", "1.67", "1.74"];
+const LENS_COATINGS = [
+  "Sem AR",
+  "Filtro Azul - residual azul",
+  "Filtro azul - residual verde",
+  "Crizal Easy",
+  "Crizal Rock",
+  "Crizal Sapphire",
+  "Crizal Natural Look",
+  "Slim",
+  "Apox",
+  "Slick",
+  "Trio Easy Clean",
+  "No Reflex",
+  "Optifog",
+  "Outros"
+];
+const LENS_LABS = ["Essilor Lab Minas", "Silomax", "Tavares", "Labteam"];
+const RX_EYES = [["od", "OD"], ["oe", "OE"]];
+const RX_FIELDS = [["esf", "ESF"], ["cil", "CIL"], ["eixo", "EIXO"], ["add", "ADD"], ["dnp", "DNP"]];
 const MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const COPY = {
   painel: ["Painel", "Modelos, pedidos e o que ainda falta preencher."],
   catalogo: ["Catálogo", "Um salvamento atualiza o site e o Google Shopping."],
   funil: ["Funil", "Da escolha do modelo até a entrega. Os números começam no pagamento."],
   financeiro: ["Financeiro", "Recebido menos pago é o resultado. O extrato confere o banco."],
+  caixa: ["Caixa", "Abra de manhã, lance as vendas e feche conferindo o dinheiro."],
   pedidos: ["Pedidos", "Pagamentos feitos na loja."],
   loja: ["Loja", "Campanha, destaques, coleções e o WhatsApp."]
 };
@@ -147,6 +168,10 @@ let funnelStep = "pago";
 let funnelMonth = "tudo";
 let funnelPicked = false;
 let view = "painel";
+let caixaMode = "";
+let caixaStep = 0;
+let caixaNotice = "";
+let caixaPending = null;
 let ready = false;
 let paintedToken = "";
 let editorStamp = "";
@@ -364,13 +389,92 @@ function needsService(items) {
   return (items || []).some((item) => /^lente\b/i.test(item.item || ""));
 }
 
+function isGradeLens(kind) {
+  return /^lente$/i.test(String(kind || "").trim());
+}
+
+function blankEye(source) {
+  const eye = source && typeof source === "object" ? source : {};
+  return {
+    esf: eye.esf || "",
+    cil: eye.cil || "",
+    eixo: eye.eixo || "",
+    add: eye.add || "",
+    dnp: eye.dnp || ""
+  };
+}
+
+function blankRx(source) {
+  const rx = source && typeof source === "object" ? source : {};
+  return { od: blankEye(rx.od), oe: blankEye(rx.oe) };
+}
+
+function copyRx(target, source) {
+  const next = blankRx(source);
+  for (const eye of ["od", "oe"]) {
+    for (const key of ["esf", "cil", "eixo", "add", "dnp"]) target[eye][key] = next[eye][key];
+  }
+}
+
+function formatEye(label, eye) {
+  const bits = RX_FIELDS.filter(([key]) => eye[key]).map(([key, name]) => `${name} ${eye[key]}`);
+  return bits.length ? `${label} ${bits.join(" ")}` : "";
+}
+
+function formatRx(rx) {
+  if (!rx) return "";
+  return [formatEye("OD", rx.od || {}), formatEye("OE", rx.oe || {})].filter(Boolean).join("\n");
+}
+
+function rxFilled(rx) {
+  return Boolean(formatRx(rx));
+}
+
+function blankFit(source) {
+  const fit = source && typeof source === "object" ? source : {};
+  return {
+    acoOd: fit.acoOd || "",
+    acoOe: fit.acoOe || "",
+    ponte: fit.ponte || "",
+    largura: fit.largura || "",
+    dm: fit.dm || "",
+    vertical: fit.vertical || ""
+  };
+}
+
+function blankSaleItem() {
+  return { item: "", reference: "", color: "", price: "", discount: "", material: "", coating: "", coatingNote: "", lab: "" };
+}
+
+function saleItemState(item) {
+  const row = item || {};
+  return {
+    item: row.item || "",
+    reference: row.reference || "",
+    color: row.color || "",
+    price: row.price != null ? row.price : "",
+    discount: row.discount != null ? row.discount : "",
+    material: row.material || "",
+    coating: row.coating || "",
+    coatingNote: row.coatingNote || "",
+    lab: row.lab || ""
+  };
+}
+
+function coatingName(item) {
+  if (item.coating === "Outros" && item.coatingNote) return item.coatingNote;
+  return item.coating || "";
+}
+
 function saleParts(sale) {
   const frames = [];
   const labs = [];
   for (const item of sale.items || []) {
     if (isLaboratory(item)) {
       const label = [item.reference || item.item, item.color].filter(Boolean).join(" ");
-      if (label) labs.push(label);
+      const detail = [item.material, coatingName(item), item.lab].filter(Boolean).join(" · ");
+      const line = [label, detail].filter(Boolean).join(" · ");
+      if (line) labs.push(line);
       continue;
     }
     if (!item.reference) continue;
@@ -393,7 +497,7 @@ function customers() {
     const key = customerKeyOf(sale);
     if (!key) continue;
     const current = map.get(key) || {
-      key, name: "", sales: [], total: 0, open: 0, whatsapp: "", email: "", cpf: "", birth: "", address: "", doctor: "", prescription: "", crm: ""
+      key, name: "", sales: [], total: 0, open: 0, whatsapp: "", email: "", cpf: "", birth: "", address: "", doctor: "", prescription: "", rx: blankRx(), crm: ""
     };
     if (sale.customer) current.name = sale.customer;
     if (sale.whatsapp) current.whatsapp = sale.whatsapp;
@@ -403,6 +507,7 @@ function customers() {
     if (sale.address) current.address = sale.address;
     if (sale.doctor) current.doctor = sale.doctor;
     if (sale.prescription) current.prescription = sale.prescription;
+    if (rxFilled(sale.rx)) current.rx = blankRx(sale.rx);
     if (sale.crm) current.crm = sale.crm;
     current.sales.push(sale);
     current.total += Number(sale.gross) || 0;
@@ -469,6 +574,12 @@ function buildHash() {
     return `#funil/${encodePart(funnelStep || "pago")}${extra ? `?${extra}` : ""}`;
   }
   if (view === "loja") return "#loja";
+  if (view === "caixa") {
+    if (caixaMode === "venda") return "#caixa/venda";
+    if (caixaMode === "fechar") return "#caixa/fechar";
+    if (caixaMode) return `#caixa/${encodePart(caixaMode)}`;
+    return "#caixa";
+  }
   return "#painel";
 }
 
@@ -489,8 +600,22 @@ function onRoute() {
 
 function applyHash() {
   const { parts, params } = readHash();
-  const area = ["painel", "catalogo", "funil", "pedidos", "financeiro", "loja"].includes(parts[0]) ? parts[0] : "painel";
+  const known = ["painel", "catalogo", "funil", "pedidos", "financeiro", "loja", "caixa"];
+  const area = known.includes(parts[0]) ? parts[0] : (parts[0] ? "painel" : "caixa");
   view = area;
+  if (parts[0] === "financeiro" && parts[1] === "vendas" && parts[2] === "nova") {
+    financeBook = "vendas";
+    view = "caixa";
+    caixaMode = "venda";
+    caixaStep = 0;
+    financeDraft = freshFinance(params);
+    financeDraft.kind = "venda";
+    financeDraft.fresh = true;
+    draft = null;
+    editorStamp = "";
+    financeStamp = "";
+    return;
+  }
   if (area === "catalogo") {
     lens = params.get("lente") || "";
     group = params.get("colecao") || "todos";
@@ -516,6 +641,22 @@ function applyHash() {
     if (financeBook !== "clientes" && parts[2] === "nova") financeDraft = freshFinance(params);
     else if (financeBook !== "clientes" && parts[2]) financeDraft = recordFromHash(financeBook, parts[2]);
     financeStatus = "";
+  } else if (area === "caixa") {
+    const sub = parts[1] || "";
+    if (sub === "venda") {
+      caixaMode = "venda";
+      if (!financeDraft || financeDraft.kind !== "venda") financeDraft = { kind: "venda", fresh: true };
+    } else if (sub === "fechar") {
+      caixaMode = "fechar";
+      financeDraft = null;
+    } else if (sub) {
+      caixaMode = sub;
+      financeDraft = null;
+    } else {
+      caixaMode = "";
+      caixaStep = 0;
+      financeDraft = null;
+    }
   } else if (area !== "pedidos") {
     financeDraft = null;
   }
@@ -588,6 +729,7 @@ function draftFromCustomer(name) {
     address: found ? found.address : "",
     doctor: found ? found.doctor : "",
     prescription: found ? found.prescription : "",
+    rx: found ? blankRx(found.rx) : blankRx(),
     crm: found ? found.crm : ""
   };
 }
@@ -646,6 +788,7 @@ function ensureShell() {
     ["catalogo", "Catálogo"],
     ["funil", "Funil"],
     ["pedidos", "Pedidos"],
+    ["caixa", "Caixa"],
     ["financeiro", "Financeiro"],
     ["loja", "Loja"]
   ].forEach(([key, label]) => {
@@ -676,6 +819,11 @@ function ensureShell() {
       }
       if (key !== "pedidos") orderFocus = "";
       if (key === "financeiro") financeBook = financeBook || "geral";
+      if (key === "caixa") {
+        caixaMode = "";
+        caixaStep = 0;
+        financeDraft = null;
+      }
       writeHash(false);
       paint(true);
     });
@@ -723,6 +871,7 @@ function paint(force) {
     if (view === "painel") renderHome(main);
     else if (view === "catalogo") renderCatalog(main);
     else if (view === "financeiro") renderFinance(main);
+    else if (view === "caixa") renderCaixa(main);
     else if (view === "funil") renderFunnel(main);
     else if (view === "pedidos") renderOrders(main);
     else renderStore(main);
@@ -2509,7 +2658,7 @@ function customerDetail() {
   }
   wrap.append(el("h2", "", customer.name), el("p", "admin-meta", [customer.whatsapp, customer.email, customer.cpf, customer.address].filter(Boolean).join(" · ") || "Sem contato além do nome."));
   if (customer.doctor || customer.crm) wrap.append(el("p", "", `Médico: ${[customer.doctor, customer.crm].filter(Boolean).join(" · ")}`));
-  if (customer.prescription) wrap.append(el("p", "", `Receita: ${customer.prescription}`));
+  if (customer.prescription) wrap.append(el("p", "admin-rx-read", `Receita:\n${customer.prescription}`));
   const purchases = customer.sales.length;
   wrap.append(el("p", "", `${purchases === 1 ? "1 compra" : `${countLabel(purchases)} compras`} · ${brl(customer.total)} · a receber ${brl(customer.open)}`));
   const sell = el("button", "btn btn-dark", "Nova venda");
@@ -2580,7 +2729,454 @@ function fillReferenceList(list, kind) {
   }
 }
 
-function saleForm() {
+function selectOf(options, value, onChange) {
+  const select = document.createElement("select");
+  select.append(new Option("Escolher", ""));
+  const names = options.slice();
+  if (value && !names.includes(value)) names.push(value);
+  names.forEach((name) => select.append(new Option(name, name)));
+  select.value = value || "";
+  select.addEventListener("change", () => onChange(select.value));
+  return select;
+}
+
+function rxEditor(rx, onChange) {
+  const inputs = {};
+  const table = el("div", "admin-rx");
+  table.append(el("span", "admin-rx-corner", ""));
+  RX_FIELDS.forEach(([, label]) => table.append(el("span", "admin-rx-head", label)));
+  RX_EYES.forEach(([eye, label]) => {
+    table.append(el("span", "admin-rx-eye", label));
+    RX_FIELDS.forEach(([key]) => {
+      const input = document.createElement("input");
+      input.maxLength = 12;
+      input.autocomplete = "off";
+      input.value = rx[eye][key] || "";
+      input.addEventListener("input", () => {
+        rx[eye][key] = input.value;
+        if (onChange) onChange();
+      });
+      inputs[`${eye}.${key}`] = input;
+      table.append(input);
+    });
+  });
+  const legacy = el("p", "admin-meta admin-rx-legacy", "");
+  const wrap = el("div", "admin-rx-wrap");
+  wrap.append(el("p", "admin-meta", "OD e OE: esférico, cilíndrico, eixo, adição e DNP."), table, legacy);
+  return {
+    wrap,
+    showLegacy(note) {
+      legacy.hidden = !note;
+      legacy.textContent = note ? `Anotação anterior: ${note}` : "";
+    },
+    fill() {
+      RX_EYES.forEach(([eye]) => {
+        RX_FIELDS.forEach(([key]) => {
+          inputs[`${eye}.${key}`].value = rx[eye][key] || "";
+        });
+      });
+    }
+  };
+}
+
+function lensSections(item) {
+  const box = el("div", "admin-lens");
+  const material = selectOf(LENS_MATERIALS, item.material, (value) => { item.material = value; });
+  let noteWrap;
+  const coating = selectOf(LENS_COATINGS, item.coating, (value) => {
+    item.coating = value;
+    noteWrap.hidden = value !== "Outros";
+  });
+  const note = inputOf(item.coatingNote || "", (value) => { item.coatingNote = value; });
+  note.maxLength = 60;
+  note.placeholder = "Qual tratamento";
+  noteWrap = financeField("Qual", note);
+  noteWrap.hidden = item.coating !== "Outros";
+  const lab = selectOf(LENS_LABS, item.lab, (value) => { item.lab = value; });
+  box.append(
+    financeField("Material", material),
+    financeField("Antirreflexo", coating),
+    noteWrap,
+    financeField("Laboratório", lab)
+  );
+  return box;
+}
+
+function fitGrid(fit) {
+  const grid = el("div", "admin-grid");
+  const pair = (label, key) => {
+    const input = inputOf(fit[key], (value) => { fit[key] = value; });
+    input.maxLength = 12;
+    input.inputMode = "decimal";
+    return financeField(label, input);
+  };
+  grid.append(
+    pair("ACO OD", "acoOd"),
+    pair("ACO OE", "acoOe"),
+    pair("Ponte", "ponte"),
+    pair("Largura", "largura"),
+    pair("DM", "dm"),
+    pair("Vertical", "vertical")
+  );
+  return grid;
+}
+
+function todayKey() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+
+function showClock(value) {
+  const date = new Date(value);
+  if (!value || Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }).format(date);
+}
+
+function currentRegister() {
+  return ((finance && finance.registers) || []).find((item) => item.status === "aberto") || null;
+}
+
+function gapLabel(diff) {
+  const value = Number(diff) || 0;
+  if (Math.abs(value) < 0.005) return "Fechou certo.";
+  if (value > 0) return `Sobrou ${brl(value)}.`;
+  return `Faltou ${brl(Math.abs(value))}.`;
+}
+
+function isSiteSale(sale) {
+  return Boolean(sale.orderNsu) || sale.place === "Site";
+}
+
+function registerCounter(register) {
+  return ((finance && finance.sales) || []).filter((sale) => sale.registerId === register.id);
+}
+
+function registerSite(register) {
+  return ((finance && finance.sales) || []).filter((sale) => sale.date === register.day && isSiteSale(sale) && sale.registerId !== register.id).map((sale) => ({
+    ...sale,
+    late: register.status === "fechado" && Boolean(register.closedAt) && Boolean(sale.createdAt) && sale.createdAt > register.closedAt
+  }));
+}
+
+function expectedDrawer(register) {
+  if (register.status === "fechado" && register.expectedCash != null) return Number(register.expectedCash);
+  const cash = registerCounter(register).reduce((sum, sale) => {
+    if (sale.status === "a-pagar") return sum;
+    const parts = Array.isArray(sale.payments) ? sale.payments : [];
+    return sum + parts.filter((part) => /^dinheiro$/i.test(part.method)).reduce((inner, part) => inner + Number(part.amount || 0), 0);
+  }, 0);
+  return Math.round((Number(register.openingCash) + cash) * 100) / 100;
+}
+
+function methodTotals(sales) {
+  const map = new Map();
+  sales.forEach((sale) => {
+    if (sale.status === "a-pagar") return;
+    const parts = Array.isArray(sale.payments) && sale.payments.length
+      ? sale.payments
+      : (sale.payment ? [{ method: sale.payment, amount: sale.gross }] : []);
+    parts.forEach((part) => {
+      if (!part.method) return;
+      map.set(part.method, (map.get(part.method) || 0) + Number(part.amount || 0));
+    });
+  });
+  return [...map.entries()];
+}
+
+function describeSale(sale) {
+  const bits = (sale.items || []).map((item) => item.reference || item.item).filter(Boolean).slice(0, 3).join(", ");
+  const pay = sale.payments && sale.payments.length
+    ? sale.payments.map((part) => `${part.method} ${brl(part.amount)}`).join(" + ")
+    : (sale.payment || "Sem pagamento");
+  const waiting = sale.status === "a-pagar" ? " · a receber" : "";
+  return `${sale.customer || "Sem nome"} · ${bits || "Sem produto"} · ${pay}${waiting}`;
+}
+
+function totalsLine(sales) {
+  const totals = methodTotals(sales);
+  if (!totals.length) return el("p", "admin-meta", "Nenhum valor recebido.");
+  return el("p", "admin-meta", totals.map(([method, amount]) => `${method} ${brl(amount)}`).join(" · "));
+}
+
+function saleList(sales, empty) {
+  const wrap = el("div", "admin-caixa-list");
+  if (!sales.length) {
+    wrap.append(el("p", "admin-empty", empty));
+    return wrap;
+  }
+  sales.forEach((sale) => {
+    const line = el("p", "", describeSale(sale));
+    if (sale.late) line.append(document.createTextNode(" "), el("span", "admin-badge", "Entrou depois do fechamento"));
+    wrap.append(line);
+  });
+  return wrap;
+}
+
+function goCaixaSale(seed) {
+  view = "caixa";
+  caixaStep = 0;
+  const draft = seed || { kind: "venda", fresh: true };
+  draft.kind = "venda";
+  draft.fresh = true;
+  if (!currentRegister()) {
+    caixaMode = "";
+    caixaPending = draft;
+    caixaNotice = "Abra o caixa antes de lançar a venda.";
+    financeDraft = null;
+  } else {
+    caixaMode = "venda";
+    caixaPending = null;
+    financeDraft = draft;
+    caixaNotice = "";
+  }
+  writeHash(false);
+  paint(true);
+}
+
+function openForm() {
+  const form = el("form", "admin-finance-form");
+  form.append(el("h2", "", "Abrir o caixa"), el("p", "admin-meta", `Dia ${showDay(todayKey())}. Informe o dinheiro que está na gaveta.`));
+  let amount = "";
+  const status = el("p", "admin-status", "");
+  form.append(financeField("Dinheiro na gaveta", inputOf("", (value) => { amount = value; }, "number")), status);
+  const { row, save } = formButtons("Abrir o caixa");
+  form.append(row);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (amount === "") {
+      status.textContent = "Informe o dinheiro na gaveta.";
+      status.classList.add("is-bad");
+      return;
+    }
+    save.disabled = true;
+    try {
+      const payload = await api("/api/admin/finance/registers/open", {
+        method: "POST",
+        body: JSON.stringify({ openingCash: Number(amount) })
+      });
+      finance = payload.finance;
+      if (caixaPending) {
+        financeDraft = caixaPending;
+        caixaPending = null;
+        caixaMode = "venda";
+        caixaStep = 0;
+        caixaNotice = "";
+      } else {
+        caixaMode = "";
+        caixaNotice = "Caixa aberto.";
+      }
+      writeHash(true);
+      paint(true);
+    } catch (error) {
+      status.textContent = error.message;
+      status.classList.add("is-bad");
+      save.disabled = false;
+    }
+  });
+  return form;
+}
+
+function pastRegisters() {
+  const closed = ((finance && finance.registers) || []).filter((item) => item.status === "fechado").slice().reverse();
+  const wrap = el("section");
+  wrap.append(el("h2", "", "Caixas fechados"));
+  if (!closed.length) {
+    wrap.append(el("p", "admin-empty", "Nenhum caixa fechado ainda."));
+    return wrap;
+  }
+  closed.slice(0, 12).forEach((register) => {
+    const button = el("button", "admin-item");
+    button.type = "button";
+    button.append(el("strong", "", showDay(register.day)), el("span", "", gapLabel(register.difference)));
+    button.addEventListener("click", () => {
+      caixaMode = register.id;
+      writeHash(false);
+      paint(true);
+    });
+    wrap.append(button);
+  });
+  return wrap;
+}
+
+function registerReport(register) {
+  const wrap = el("section", "admin-caixa-report");
+  const counter = registerCounter(register);
+  const site = registerSite(register);
+  wrap.append(el("h2", "", `Caixa de ${showDay(register.day)}`));
+  wrap.append(el("h3", "", "Vendas do balcão"), totalsLine(counter), saleList(counter, "Nenhuma venda do balcão neste caixa."));
+  wrap.append(el("h3", "", "Pedidos do site"), el("p", "admin-meta", "Pix e cartão do site aparecem aqui e não entram na gaveta."), totalsLine(site), saleList(site, "Nenhum pedido do site neste dia."));
+  wrap.append(el("p", "", `Dinheiro na abertura ${brl(register.openingCash)} · esperado na gaveta ${brl(expectedDrawer(register))}`));
+  if (register.status === "fechado") {
+    wrap.append(el("p", "", `Dinheiro contado ${brl(register.countedCash)} · ${gapLabel(register.difference)}`));
+    if (register.note) wrap.append(el("p", "admin-meta", register.note));
+  }
+  const back = el("button", "btn btn-line", "Voltar");
+  back.type = "button";
+  back.addEventListener("click", () => {
+    caixaMode = "";
+    writeHash(false);
+    paint(true);
+  });
+  wrap.append(back);
+  return wrap;
+}
+
+function closeForm(register) {
+  const form = el("form", "admin-finance-form");
+  const counter = registerCounter(register);
+  const site = registerSite(register);
+  const expected = expectedDrawer(register);
+  let counted = "";
+  let note = "";
+  const diff = el("p", "", "Informe o dinheiro contado.");
+  const status = el("p", "admin-status", "");
+  form.append(
+    el("h2", "", "Fechar o caixa"),
+    el("p", "admin-meta", "Conte o dinheiro da gaveta. Pix e cartão, do balcão ou do site, não entram nessa conta."),
+    el("h3", "", "Vendas do balcão"),
+    totalsLine(counter),
+    saleList(counter, "Nenhuma venda do balcão neste caixa."),
+    el("h3", "", "Pedidos do site"),
+    el("p", "admin-meta", "Pix e cartão do site aparecem aqui e não entram na gaveta."),
+    totalsLine(site),
+    saleList(site, "Nenhum pedido do site neste dia."),
+    el("p", "", `Esperado na gaveta ${brl(expected)}.`),
+    financeField("Dinheiro contado", inputOf("", (value) => {
+      counted = value;
+      if (value === "") {
+        diff.textContent = "Informe o dinheiro contado.";
+        return;
+      }
+      diff.textContent = gapLabel(Math.round((Number(value) - expected) * 100) / 100);
+    }, "number")),
+    diff,
+    financeField("Observação", inputOf("", (value) => { note = value; }))
+  );
+  const { row, save } = formButtons("Fechar o caixa");
+  const cancel = el("button", "btn btn-line", "Voltar");
+  cancel.type = "button";
+  cancel.addEventListener("click", () => {
+    caixaMode = "";
+    writeHash(false);
+    paint(true);
+  });
+  row.prepend(cancel);
+  form.append(status, row);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (counted === "") {
+      status.textContent = "Informe o dinheiro contado.";
+      status.classList.add("is-bad");
+      return;
+    }
+    save.disabled = true;
+    try {
+      const payload = await api("/api/admin/finance/registers/close", {
+        method: "POST",
+        body: JSON.stringify({ id: register.id, countedCash: Number(counted), note })
+      });
+      finance = payload.finance;
+      caixaMode = payload.entry.id;
+      caixaNotice = gapLabel(payload.entry.difference);
+      writeHash(true);
+      paint(true);
+    } catch (error) {
+      status.textContent = error.message;
+      status.classList.add("is-bad");
+      save.disabled = false;
+    }
+  });
+  return form;
+}
+
+function todayLists(register) {
+  const wrap = el("div");
+  const sell = el("button", "btn btn-dark", "Nova venda");
+  sell.type = "button";
+  sell.addEventListener("click", () => goCaixaSale());
+  const counter = registerCounter(register);
+  const site = registerSite(register);
+  wrap.append(
+    sell,
+    el("h2", "", "Vendas do balcão"),
+    totalsLine(counter),
+    saleList(counter, "Nenhuma venda neste caixa ainda."),
+    el("h2", "", "Pedidos do site"),
+    el("p", "admin-meta", "Pix e cartão do site aparecem aqui e não entram na gaveta."),
+    totalsLine(site),
+    saleList(site, "Nenhum pedido do site neste dia."),
+    el("p", "", `Esperado na gaveta ${brl(expectedDrawer(register))}.`)
+  );
+  return wrap;
+}
+
+function renderCaixa(main) {
+  const open = currentRegister();
+  if (!open && caixaMode === "fechar") {
+    caixaMode = "";
+    writeHash(true);
+  }
+  if (!open && caixaMode === "venda") {
+    caixaPending = financeDraft || caixaPending || { kind: "venda", fresh: true };
+    financeDraft = null;
+    caixaMode = "";
+    caixaNotice = caixaNotice || "Abra o caixa antes de lançar a venda.";
+    writeHash(true);
+  }
+  if (caixaNotice) {
+    const note = el("p", "admin-status", caixaNotice);
+    caixaNotice = "";
+    main.append(note);
+  }
+  if (!open) {
+    if (caixaMode && caixaMode !== "venda" && caixaMode !== "fechar") {
+      const past = ((finance && finance.registers) || []).find((item) => item.id === caixaMode);
+      if (past) {
+        main.append(registerReport(past));
+        return;
+      }
+    }
+    main.append(openForm());
+    main.append(pastRegisters());
+    return;
+  }
+  const band = el("div", "admin-caixa-band");
+  const copy = el("div");
+  const stale = open.day !== todayKey() ? ` Este caixa é de ${showDay(open.day)}. Feche antes de abrir o de hoje.` : "";
+  copy.append(
+    el("strong", "", `Caixa aberto · ${showDay(open.day)}`),
+    el("p", "admin-meta", `Desde ${showClock(open.openedAt)} · dinheiro na gaveta ${brl(open.openingCash)}.${stale}`)
+  );
+  const close = el("button", "btn btn-line", "Fechar o caixa");
+  close.type = "button";
+  close.addEventListener("click", () => {
+    caixaMode = "fechar";
+    writeHash(false);
+    paint(true);
+  });
+  band.append(copy, close);
+  main.append(band);
+  if (caixaMode === "venda") {
+    const cancel = el("button", "linkish", "Cancelar venda");
+    cancel.type = "button";
+    cancel.addEventListener("click", () => {
+      caixaMode = "";
+      caixaStep = 0;
+      financeDraft = null;
+      writeHash(false);
+      paint(true);
+    });
+    main.append(cancel, saleForm({ wizard: true }));
+    return;
+  }
+  if (caixaMode === "fechar") {
+    main.append(closeForm(open));
+    return;
+  }
+  main.append(todayLists(open));
+}
+
+function saleForm(options) {
+  const wizard = Boolean(options && options.wizard);
   const current = currentSale();
   const seed = financeDraft && financeDraft.kind === "venda" ? financeDraft : {};
   const form = el("form", "admin-finance-form");
@@ -2596,8 +3192,10 @@ function saleForm() {
     birth: seed.birth || "",
     address: seed.address || "",
     prescription: seed.prescription || "",
+    rx: blankRx(seed.rx),
     doctor: seed.doctor || "",
     crm: seed.crm || "",
+    fit: blankFit(seed.fit),
     fee: seed.fee != null ? seed.fee : "",
     note: seed.note || "",
     status: seed.status || "recebido",
@@ -2606,14 +3204,13 @@ function saleForm() {
     arrival: seed.arrival || "",
     serviceDone: seed.serviceDone === true,
     payments: paymentSeed(seed),
-    items: (seed.items && seed.items.length ? seed.items : [{ item: "", reference: "", color: "", price: "", discount: "" }]).map((item) => ({
-      item: item.item || "",
-      reference: item.reference || "",
-      color: item.color || "",
-      price: item.price != null ? item.price : "",
-      discount: item.discount != null ? item.discount : ""
-    }))
+    items: (seed.items && seed.items.length ? seed.items : [blankSaleItem()]).map(saleItemState)
   };
+  const rxUi = rxEditor(state.rx, () => paintLegacy());
+  function paintLegacy() {
+    const previous = clean(state.prescription);
+    rxUi.showLegacy(previous && !rxFilled(state.rx) ? previous : "");
+  }
   const names = document.createElement("datalist");
   names.id = "finance-customers";
   customers().forEach((person) => {
@@ -2629,12 +3226,15 @@ function saleForm() {
     state.cpf = found.cpf;
     state.birth = found.birth;
     state.address = found.address;
-    state.prescription = found.prescription;
+    state.prescription = found.prescription || "";
+    copyRx(state.rx, found.rx);
     state.doctor = found.doctor;
     state.crm = found.crm;
     Object.entries(contacts).forEach(([key, input]) => {
       input.value = state[key] || "";
     });
+    rxUi.fill();
+    paintLegacy();
   };
   const lookup = (value) => applyPerson(customerByQuery(value));
   const when = el("div", "admin-grid");
@@ -2667,7 +3267,7 @@ function saleForm() {
     financeField("Nascimento", bind("birth", inputOf(state.birth, (value) => { state.birth = value; }, "date"))),
     financeField("E-mail", bind("email", inputOf(state.email, (value) => { state.email = value; }, "email"))),
     financeField("Endereço", bind("address", inputOf(state.address, (value) => { state.address = value; }))),
-    financeField("Receita", bind("prescription", inputOf(state.prescription, (value) => { state.prescription = value; }))),
+    rxUi.wrap,
     financeField("Médico", bind("doctor", inputOf(state.doctor, (value) => { state.doctor = value; }))),
     financeField("CRM/CRO", bind("crm", inputOf(state.crm, (value) => { state.crm = value; })))
   );
@@ -2749,13 +3349,19 @@ function saleForm() {
     state.serviceDone = false;
     paintService();
   });
+  const serviceGrid = el("div", "admin-grid");
+  serviceGrid.append(financeField("O.S.", serviceInput), financeField("Previsão de chegada", arrival));
   serviceBox.append(
     el("h3", "", "Ordem de serviço"),
-    el("div", "admin-grid"),
-    el("p", "admin-meta", "Aparece quando a venda tem lente ou lente de contato.")
+    serviceGrid,
+    el("p", "admin-meta", "Aparece quando a venda tem lente ou lente de contato."),
+    el("h3", "", "Medidas da armação"),
+    fitGrid(state.fit),
+    el("p", "admin-meta", "ACO, ponte, largura, DM e vertical, como na ficha da O.S."),
+    baixa,
+    undo,
+    serviceNote
   );
-  serviceBox.children[1].append(financeField("O.S.", serviceInput), financeField("Previsão de chegada", arrival));
-  serviceBox.append(baixa, undo, serviceNote);
   const syncTotals = () => {
     const discount = itemsDiscount(state.items);
     const total = itemsTotal(state.items);
@@ -2764,7 +3370,7 @@ function saleForm() {
       : `Desconto ${brl(discount)} · Total ${brl(total)}`;
     paintService();
   };
-  repeatLines(lines, state.items, () => ({ item: "", reference: "", color: "", price: "", discount: "" }), (line, item) => {
+  repeatLines(lines, state.items, blankSaleItem, (line, item) => {
     const kind = document.createElement("select");
     kind.append(new Option("Escolher", ""));
     ITEM_KINDS.forEach((name) => kind.append(new Option(name, name)));
@@ -2777,6 +3383,7 @@ function saleForm() {
     reference.maxLength = 80;
     reference.setAttribute("list", listId);
     const warn = el("p", "admin-warn", "");
+    const lensBox = lensSections(item);
     const tune = () => {
       fillReferenceList(list, item.item);
       const frame = /arma/i.test(item.item || "");
@@ -2785,6 +3392,7 @@ function saleForm() {
       warn.textContent = frame && code && !products.some((product) => product.code.toUpperCase() === code)
         ? "Esse código não está no catálogo."
         : "";
+      lensBox.hidden = !isGradeLens(item.item);
       syncTotals();
     };
     kind.addEventListener("change", () => {
@@ -2796,7 +3404,7 @@ function saleForm() {
     const discount = inputOf(item.discount, (value) => { item.discount = value; syncTotals(); }, "number");
     const referenceField = financeField("Referência", reference);
     referenceField.append(list, warn);
-    line.append(financeField("Item", kind), referenceField, financeField("Cor", inputOf(item.color, (value) => { item.color = value; })), financeField("Preço", price), financeField("Desconto", discount));
+    line.append(financeField("Item", kind), referenceField, financeField("Cor", inputOf(item.color, (value) => { item.color = value; })), financeField("Preço", price), financeField("Desconto", discount), lensBox);
     tune();
   });
   const money = el("div", "admin-grid");
@@ -2810,27 +3418,69 @@ function saleForm() {
   open.addEventListener("change", () => { state.status = open.checked ? "a-pagar" : "recebido"; });
   const openRow = el("label", "admin-publish");
   openRow.append(open, document.createTextNode("Ainda não recebido"));
-  form.append(
-    when,
+  const cadastroBlock = el("div");
+  cadastroBlock.append(
     el("h3", "", "Cadastro"),
     el("p", "admin-meta", "Se a pessoa já comprou, o nome ou o CPF completo puxa o cadastro."),
     cadastro,
-    names,
-    el("h3", "", "Forma de pagamento"),
-    el("p", "admin-meta", "Pix, crédito, débito, dinheiro ou boleto. Outra forma digita o nome. Dá para somar mais de uma."),
-    payHost,
-    el("h3", "", "Produtos"),
-    lines,
-    sum,
-    serviceBox,
-    money,
-    openRow
+    names
   );
+  const productBlock = el("div");
+  productBlock.append(el("h3", "", "Produtos"), lines, sum, serviceBox);
+  const payTitle = el("h3", "", "Forma de pagamento");
+  const payCopy = el("p", "admin-meta", "Pix, crédito, débito, dinheiro ou boleto. Outra forma digita o nome. Dá para somar mais de uma.");
+  const stepStatus = el("p", "admin-status", "");
   syncTotals();
-  const { row, save } = formButtons(current ? "Guardar venda" : "Lançar venda");
-  form.append(row);
+  paintLegacy();
+  const { row, save } = formButtons(wizard ? "Finalizar" : (current ? "Guardar venda" : "Lançar venda"));
+  if (wizard) {
+    const steps = el("ol", "admin-steps");
+    ["Cadastro", "Produtos", "Pagamento"].forEach((label) => steps.append(el("li", "", label)));
+    const blocks = [cadastroBlock, productBlock, el("div")];
+    blocks[2].append(payTitle, payCopy, payHost, money, openRow);
+    const back = el("button", "btn btn-line", "Voltar");
+    back.type = "button";
+    const next = el("button", "btn btn-dark", "Avançar");
+    next.type = "button";
+    const nav = el("div", "admin-form-actions");
+    nav.append(back, next);
+    const paintStep = () => {
+      blocks.forEach((block, index) => { block.hidden = index !== caixaStep; });
+      [...steps.children].forEach((node, index) => node.classList.toggle("is-on", index === caixaStep));
+      back.hidden = caixaStep === 0;
+      next.hidden = caixaStep === 2;
+      row.hidden = caixaStep !== 2;
+    };
+    back.addEventListener("click", () => {
+      caixaStep = Math.max(0, caixaStep - 1);
+      stepStatus.textContent = "";
+      stepStatus.classList.remove("is-bad");
+      paintStep();
+    });
+    next.addEventListener("click", () => {
+      if (caixaStep === 0 && !clean(state.customer)) {
+        stepStatus.textContent = "Informe o nome de quem comprou.";
+        stepStatus.classList.add("is-bad");
+        return;
+      }
+      if (caixaStep === 1 && !state.items.some((item) => clean(item.item) || clean(item.reference))) {
+        stepStatus.textContent = "Inclua um produto.";
+        stepStatus.classList.add("is-bad");
+        return;
+      }
+      stepStatus.textContent = "";
+      stepStatus.classList.remove("is-bad");
+      caixaStep += 1;
+      paintStep();
+    });
+    form.append(steps, ...blocks, stepStatus, nav, row);
+    paintStep();
+  } else {
+    form.append(when, cadastroBlock, payTitle, payCopy, payHost, productBlock, money, openRow, row);
+  }
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (wizard && caixaStep !== 2) return;
     save.disabled = true;
     try {
       const payments = state.payments.map((part) => ({
@@ -2840,21 +3490,25 @@ function saleForm() {
       const computed = itemsTotal(state.items);
       const paid = payments.reduce((total, part) => total + part.amount, 0);
       const gross = computed != null ? Math.max(0, Math.round(computed * 100) / 100) : Math.round(paid * 100) / 100;
+      const openNow = wizard ? currentRegister() : null;
+      if (wizard && !openNow) throw new Error("Abra o caixa antes de lançar a venda.");
       const payload = await api("/api/admin/finance/sales", {
         method: "POST",
         body: JSON.stringify({
           id: current ? current.id : undefined,
-          date: state.date,
-          place: state.place,
+          date: wizard ? openNow.day : state.date,
+          place: wizard ? "Loja" : state.place,
           customer: state.customer,
           whatsapp: state.whatsapp,
           email: state.email,
           cpf: state.cpf,
           birth: state.birth,
           address: state.address,
-          prescription: state.prescription,
+          prescription: formatRx(state.rx) || state.prescription,
+          rx: state.rx,
           doctor: state.doctor,
           crm: state.crm,
+          fit: state.fit,
           payment: payments.map((part) => part.method).join(" + "),
           payments,
           gross,
@@ -2865,24 +3519,42 @@ function saleForm() {
           serviceOrder: state.serviceOrder,
           arrival: state.arrival,
           serviceDone: state.serviceDone,
-          items: state.items.filter((item) => item.item || item.reference).map((item) => ({
-            item: item.item,
-            reference: /arma/i.test(item.item) ? item.reference.toUpperCase() : item.reference,
-            color: item.color,
-            price: Number(item.price || 0),
-            discount: Number(item.discount || 0),
-            note: ""
-          }))
+          items: state.items.filter((item) => item.item || item.reference).map((item) => {
+            const lens = isGradeLens(item.item);
+            return {
+              item: item.item,
+              reference: /arma/i.test(item.item) ? item.reference.toUpperCase() : item.reference,
+              color: item.color,
+              price: Number(item.price || 0),
+              discount: Number(item.discount || 0),
+              note: "",
+              material: lens ? item.material : "",
+              coating: lens ? item.coating : "",
+              coatingNote: lens && item.coating === "Outros" ? item.coatingNote : "",
+              lab: lens ? item.lab : ""
+            };
+          })
         })
       });
       finance = payload.finance;
       financeDraft = null;
-      financeStatus = current ? "Venda atualizada." : "Venda lançada.";
       financeStamp = "";
+      if (wizard) {
+        caixaMode = "";
+        caixaStep = 0;
+        caixaNotice = "Venda lançada.";
+        writeHash(true);
+        paint(true);
+        return;
+      }
+      financeStatus = current ? "Venda atualizada." : "Venda lançada.";
       writeHash(true);
       refreshFinance();
     } catch (error) {
-      showFinanceError(error.message);
+      if (wizard) {
+        stepStatus.textContent = error.message;
+        stepStatus.classList.add("is-bad");
+      } else showFinanceError(error.message);
       save.disabled = false;
     }
   });
