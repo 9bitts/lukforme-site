@@ -3,6 +3,10 @@ const BOOKS = ["geral", "vendas", "compras", "itens", "extrato", "estoque", "pen
 const BOOK_KIND = { vendas: "venda", compras: "compra", itens: "item", extrato: "extrato", estoque: "estoque", pendencias: "pendencia" };
 const BASE_GROUPS = ["Ateliê", "Studio", "Heritage", "Flex 360°", "Clip-on", "A classificar"];
 const BASE_CATEGORIES = ["Grau", "Solar", "Acessório", "Clip-on", "A classificar"];
+const BRANDS = ["Caili", "LFM", "Morena Rosa", "Maria Valentina", "Iodice", "Viller"];
+const AGES = ["Adulto", "Infantil"];
+const GENDERS = ["Feminino", "Masculino", "Unissex"];
+const MATERIALS = ["Acetato", "Metal", "TR90", "Nylon", "Zilo", "Ballgriff", "Aço cirúrgico", "Titânio", "Acetato/Metal", "Titânio/Metal", "Metal/Acetato"];
 const SHAPES = ["Aviador", "Gatinho", "Hexagonal", "Oval", "Quadrado", "Retangular", "Redondo"];
 const ITEM_KINDS = ["Armação", "Lente", "Acessórios", "Lente de contato"];
 const ACCESSORY_REFS = [
@@ -300,7 +304,6 @@ function publishGaps(product) {
   const code = clean(product.code).toUpperCase();
   if (!/^[A-Z0-9][A-Z0-9-]{1,20}$/.test(code)) gaps.push("Código");
   if (!clean(product.group) || clean(product.group).toLowerCase() === "a classificar") gaps.push("Coleção");
-  if (!clean(product.line) || clean(product.line).toLowerCase() === "a classificar") gaps.push("Linha");
   if (!clean(product.category) || clean(product.category).toLowerCase() === "a classificar") gaps.push("Tipo");
   if (missingPrice(product)) gaps.push("Preço");
   if (colorWithoutPhoto(product) || !cover(product)) gaps.push("Foto");
@@ -1090,7 +1093,7 @@ function filtered() {
     if (group !== "todos" && collectionName(item) !== group) return false;
     if (!matchesLens(item)) return false;
     if (!q) return true;
-    return `${item.title} ${item.name} ${item.code} ${item.line} ${item.category} ${item.material} ${item.shape} ${item.supplier}`.toLowerCase().includes(q);
+    return `${item.title} ${item.name} ${item.code} ${item.line} ${item.category} ${item.material} ${item.shape} ${item.brand} ${item.audience} ${item.supplier}`.toLowerCase().includes(q);
   });
   return sorted(list);
 }
@@ -1351,7 +1354,7 @@ function fillCatalogList(list) {
     const photoCount = Array.isArray(product.photos) ? product.photos.length : 0;
     copy.append(
       el("strong", "", product.title || product.name || product.line || product.code),
-      el("span", "", `${product.code} · ${product.group}${photoCount > 1 ? ` · ${photoCount} fotos` : ""}`)
+      el("span", "", `${[product.code, product.brand, product.group].filter(Boolean).join(" · ")}${photoCount > 1 ? ` · ${photoCount} fotos` : ""}`)
     );
     button.append(copy, itemBadges(product));
     button.addEventListener("click", (event) => {
@@ -1425,7 +1428,7 @@ function paintChecklist() {
   if (margin) margin.textContent = marginText(draft);
 }
 
-function choiceField(label, key, values) {
+function choiceField(label, key, values, onPick) {
   const wrap = el("div", "admin-field admin-choice");
   wrap.append(el("label", "", label));
   const select = document.createElement("select");
@@ -1447,12 +1450,16 @@ function choiceField(label, key, values) {
   }
   select.addEventListener("change", () => {
     custom.hidden = select.value !== "__nova__";
+    const previous = draft[key];
     draft[key] = select.value === "__nova__" ? custom.value : select.value;
+    if (onPick) onPick(previous, draft[key]);
     if (!custom.hidden) custom.focus();
     paintChecklist();
   });
   custom.addEventListener("input", () => {
+    const previous = draft[key];
     draft[key] = custom.value;
+    if (onPick) onPick(previous, draft[key]);
     paintChecklist();
   });
   wrap.append(select, custom);
@@ -1470,23 +1477,61 @@ function textField(label, key, max, onType) {
   return field(label, input);
 }
 
+function fixedField(label, key, values) {
+  const wrap = el("div", "admin-field");
+  wrap.append(el("label", "", label));
+  const select = document.createElement("select");
+  const current = clean(draft[key]);
+  const options = values.slice();
+  if (current && !options.includes(current)) options.push(current);
+  select.append(new Option("Escolher", ""));
+  options.forEach((name) => select.append(new Option(name, name)));
+  select.value = options.includes(current) ? current : "";
+  select.addEventListener("change", () => {
+    draft[key] = select.value;
+    paintChecklist();
+  });
+  wrap.append(select);
+  return wrap;
+}
+
+function followCollection(previous, next) {
+  const group = clean(next);
+  if (!group) return;
+  const line = clean(draft.line);
+  if (!line || /^a classificar$/i.test(line) || line === clean(previous)) {
+    draft.line = group;
+    const input = document.querySelector("[data-model]");
+    if (input && document.activeElement !== input) input.value = draft.line;
+  }
+}
+
 function editorForm() {
   const form = document.createElement("form");
+  const summary = [draft.code, draft.brand, draft.group, draft.category].filter(Boolean).join(" · ");
   form.append(
-    el("h2", "", draft.title || draft.name || draft.code),
-    el("p", "admin-meta", `${draft.code} · ${draft.line} · ${draft.category} · ${draft.group}`)
+    el("h2", "", draft.title || draft.name || draft.line || draft.code),
+    el("p", "admin-meta", summary)
   );
   const checks = el("ul", "admin-check");
   form.append(checks);
   form.append(galleryField());
   const identity = el("div", "admin-grid");
+  const model = textField("Modelo", "line", 40);
+  const modelInput = model.querySelector("input");
+  modelInput.dataset.model = "true";
+  modelInput.placeholder = "Nome do modelo, se tiver";
   identity.append(
     textField("Código", "code", 21, paintChecklist),
-    choiceField("Coleção", "group", choices("group", BASE_GROUPS)),
-    choiceField("Linha", "line", choices("line", [])),
-    choiceField("Tipo", "category", choices("category", BASE_CATEGORIES))
+    fixedField("Público", "age", AGES),
+    fixedField("Gênero", "audience", GENDERS),
+    choiceField("Marca", "brand", BRANDS),
+    choiceField("Coleção", "group", choices("group", BASE_GROUPS), followCollection),
+    choiceField("Tipo", "category", choices("category", BASE_CATEGORIES)),
+    choiceField("Material", "material", MATERIALS),
+    model
   );
-  form.append(identity);
+  form.append(identity, el("p", "admin-meta", "A coleção entra na vitrine, no lugar da linha. A marca fica nesta ficha. O modelo é o nome no site quando o título está vazio."));
   const publish = document.createElement("input");
   publish.type = "checkbox";
   publish.checked = draft.published !== false;
@@ -1521,7 +1566,7 @@ function editorForm() {
   form.append(el("p", "admin-meta", "Título, medidas e descrição não travam a publicação. Deixam a ficha melhor."));
   form.append(el("h2", "", "Ficha interna"), el("p", "admin-meta", "Custo e características ficam no admin. O site não mostra."));
   const internal = el("div", "admin-grid");
-  internal.append(costField(), choiceField("Material", "material", choices("material", [])), choiceField("Formato", "shape", SHAPES), textField("Público", "audience", 40));
+  internal.append(costField(), choiceField("Formato", "shape", SHAPES));
   const internalMore = el("div", "admin-grid");
   internalMore.append(textField("Fornecedor", "supplier", 40), textField("Tamanho", "fit", 8), textField("Detalhe", "detail", 80), textField("Pedir", "reorder", 20));
   form.append(internal, internalMore, el("h2", "", "Cores"), el("p", "admin-meta", "Cada cor tem até 4 fotos. A primeira é a capa dessa cor. Desmarque No site na cor que ainda está sem foto."));

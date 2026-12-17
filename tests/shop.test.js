@@ -203,3 +203,41 @@ test("pedido do site entra no resumo do dia e não na gaveta", () => {
   assert.equal(after.site.find((sale) => sale.id === site.id).late, false);
   assert.equal(after.site.find((sale) => sale.id === late.id).late, true);
 });
+
+test("ficha da armação separa marca, público e coleção", () => {
+  const created = store.create({
+    group: "Ateliê",
+    line: "Ateliê",
+    category: "Solar",
+    supplier: "caili",
+    audience: "Feminina",
+    age: "adulto",
+    material: "metal",
+    variants: [{ name: "C1", image: "", color: "#8a6844", visible: false }]
+  });
+  assert.equal(created.brand, "Caili");
+  assert.equal(created.audience, "Feminino");
+  assert.equal(created.age, "Adulto");
+  assert.equal(created.material, "Metal");
+  assert.equal(created.line, "Ateliê");
+
+  const moved = store.update(created.id, { ...created, group: "Studio" });
+  assert.equal(moved.group, "Studio");
+  assert.equal(moved.line, "Studio");
+
+  const named = store.update(moved.id, {
+    ...moved,
+    group: "Heritage",
+    line: "Nara",
+    brand: "Morena Rosa",
+    age: "Infantil",
+    audience: "Unissex",
+    material: "Injetado"
+  });
+  assert.equal(named.group, "Heritage");
+  assert.equal(named.line, "Nara");
+  assert.equal(named.brand, "Morena Rosa");
+  assert.equal(named.age, "Infantil");
+  assert.equal(named.audience, "Unissex");
+  assert.equal(named.material, "Injetado");
+});

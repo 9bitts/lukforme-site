@@ -42,6 +42,45 @@ function text(value, max) {
   return String(value || "").replace(/\s+/g, " ").trim().slice(0, max);
 }
 
+const BRANDS = ["Caili", "LFM", "Morena Rosa", "Maria Valentina", "Iodice", "Viller"];
+const MATERIALS = ["Acetato", "Metal", "TR90", "Nylon", "Zilo", "Ballgriff", "Aço cirúrgico", "Titânio", "Acetato/Metal", "Titânio/Metal", "Metal/Acetato"];
+
+function fold(value) {
+  return text(value, 40).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+function fromList(list, value) {
+  const folded = fold(value);
+  if (!folded) return "";
+  return list.find((item) => fold(item) === folded) || "";
+}
+
+function normalizeBrand(value, supplier) {
+  const own = text(value, 40);
+  return fromList(BRANDS, own) || own || fromList(BRANDS, supplier);
+}
+
+function normalizeAudience(value) {
+  const folded = fold(value);
+  if (!folded) return "";
+  if (folded.startsWith("fem")) return "Feminino";
+  if (folded.startsWith("masc")) return "Masculino";
+  if (folded.startsWith("uni")) return "Unissex";
+  return text(value, 40);
+}
+
+function normalizeAge(value) {
+  const folded = fold(value);
+  if (!folded) return "";
+  if (folded.startsWith("adult")) return "Adulto";
+  if (folded.startsWith("infant") || folded.startsWith("crianc")) return "Infantil";
+  return text(value, 40);
+}
+
+function normalizeMaterial(value) {
+  return fromList(MATERIALS, value) || text(value, 40);
+}
+
 function normalizeShape(value) {
   const raw = text(value, 40);
   if (!raw) return "";
@@ -96,9 +135,11 @@ function normalize(raw) {
       .filter(Boolean)
       .slice(0, 12),
     cost: money(raw.cost),
-    material: text(raw.material, 40),
+    material: normalizeMaterial(raw.material),
     shape: normalizeShape(raw.shape),
-    audience: text(raw.audience, 40),
+    audience: normalizeAudience(raw.audience),
+    age: normalizeAge(raw.age),
+    brand: normalizeBrand(raw.brand, raw.supplier),
     supplier: text(raw.supplier, 40),
     detail: text(raw.detail, 80),
     fit: text(raw.fit, 8),
@@ -369,6 +410,8 @@ function applyEdit(current, input) {
     material: "material" in input ? input.material : current.material,
     shape: "shape" in input ? normalizeShape(input.shape) : current.shape,
     audience: "audience" in input ? input.audience : current.audience,
+    age: "age" in input ? input.age : current.age,
+    brand: "brand" in input ? input.brand : current.brand,
     supplier: "supplier" in input ? input.supplier : current.supplier,
     detail: "detail" in input ? input.detail : current.detail,
     fit: "fit" in input ? input.fit : current.fit,
@@ -391,8 +434,10 @@ function applyEdit(current, input) {
   if (products.some((item) => item.id !== current.id && item.code.toLowerCase() === next.code.toLowerCase())) {
     throw Object.assign(new Error("Já existe uma armação com esse código."), { status: 422 });
   }
-  if (!next.line || !next.group || !next.category) {
-    throw Object.assign(new Error("Preencha coleção, linha e tipo."), { status: 422 });
+  const previousGroup = text(current.group, 40);
+  if (!next.line || /^a classificar$/i.test(next.line) || next.line === previousGroup) next.line = next.group;
+  if (!next.group || !next.category) {
+    throw Object.assign(new Error("Preencha coleção e tipo."), { status: 422 });
   }
   const price = Number(input.price);
   if (next.published) {
@@ -498,6 +543,8 @@ function productInput(current, patch) {
     material: current.material,
     shape: current.shape,
     audience: current.audience,
+    age: current.age,
+    brand: current.brand,
     supplier: current.supplier,
     detail: current.detail,
     fit: current.fit,
@@ -534,6 +581,8 @@ function blankProduct(code) {
     material: "",
     shape: "",
     audience: "",
+    age: "",
+    brand: "",
     supplier: "",
     detail: "",
     fit: "",
