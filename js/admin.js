@@ -3,6 +3,7 @@ const BOOKS = ["geral", "vendas", "compras", "itens", "extrato", "estoque", "pen
 const BOOK_KIND = { vendas: "venda", compras: "compra", itens: "item", extrato: "extrato", estoque: "estoque", pendencias: "pendencia" };
 const BASE_GROUPS = ["Ateliê", "Studio", "Heritage", "Flex 360°", "Clip-on", "A classificar"];
 const BASE_CATEGORIES = ["Grau", "Solar", "Acessório", "Clip-on", "A classificar"];
+const SHAPES = ["Aviador", "Gatinho", "Hexagonal", "Oval", "Quadrado", "Retangular", "Redondo"];
 const ITEM_KINDS = ["Armação", "Lente", "Acessórios", "Lente de contato"];
 const ACCESSORY_REFS = [
   "Spray capivara", "Spray caveira", "Cordinha Courino", "Cordinha Tecido Sport", "Cordinha Metal",
@@ -298,6 +299,28 @@ function marginText(product) {
 
 function collectionName(product) {
   return clean(product.group) || "Sem coleção";
+}
+
+function normalizeShape(value) {
+  const raw = clean(value);
+  if (!raw) return "";
+  const folded = raw.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const rules = [
+    ["gatinh", "Gatinho"],
+    ["aviador", "Aviador"],
+    ["hexa", "Hexagonal"],
+    ["retang", "Retangular"],
+    ["quad", "Quadrado"],
+    ["oval", "Oval"],
+    ["redond", "Redondo"]
+  ];
+  let best = null;
+  for (const [token, label] of rules) {
+    const at = folded.indexOf(token);
+    if (at < 0) continue;
+    if (!best || at < best.at) best = { at, label };
+  }
+  return best ? best.label : raw;
 }
 
 function choices(key, base) {
@@ -1203,6 +1226,7 @@ function itemBadges(product) {
 function openProduct(product) {
   if (draft && draft.id === product.id) return;
   draft = clone(product);
+  draft.shape = normalizeShape(draft.shape);
   if (draft.image && !(draft.photos || []).includes(draft.image)) {
     draft.photos = [draft.image, ...(draft.photos || [])].filter(Boolean).slice(0, 12);
   }
@@ -1345,7 +1369,7 @@ function editorForm() {
   form.append(el("p", "admin-meta", "Título, medidas e descrição não travam a publicação. Deixam a ficha melhor."));
   form.append(el("h2", "", "Ficha interna"), el("p", "admin-meta", "Custo e características ficam no admin. O site não mostra."));
   const internal = el("div", "admin-grid");
-  internal.append(costField(), choiceField("Material", "material", choices("material", [])), choiceField("Formato", "shape", choices("shape", [])), textField("Público", "audience", 40));
+  internal.append(costField(), choiceField("Material", "material", choices("material", [])), choiceField("Formato", "shape", SHAPES), textField("Público", "audience", 40));
   const internalMore = el("div", "admin-grid");
   internalMore.append(textField("Fornecedor", "supplier", 40), textField("Tamanho", "fit", 8), textField("Detalhe", "detail", 80), textField("Pedir", "reorder", 20));
   form.append(internal, internalMore, el("h2", "", "Cores"), el("p", "admin-meta", "Cada cor tem até 4 fotos. A primeira aparece quando a pessoa escolhe essa cor."));

@@ -42,6 +42,28 @@ function text(value, max) {
   return String(value || "").replace(/\s+/g, " ").trim().slice(0, max);
 }
 
+function normalizeShape(value) {
+  const raw = text(value, 40);
+  if (!raw) return "";
+  const folded = raw.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const rules = [
+    ["gatinh", "Gatinho"],
+    ["aviador", "Aviador"],
+    ["hexa", "Hexagonal"],
+    ["retang", "Retangular"],
+    ["quad", "Quadrado"],
+    ["oval", "Oval"],
+    ["redond", "Redondo"]
+  ];
+  let best = null;
+  for (const [token, label] of rules) {
+    const at = folded.indexOf(token);
+    if (at < 0) continue;
+    if (!best || at < best.at) best = { at, label };
+  }
+  return best ? best.label : raw;
+}
+
 function money(value) {
   if (value == null || value === "") return null;
   const number = Number(value);
@@ -75,7 +97,7 @@ function normalize(raw) {
       .slice(0, 12),
     cost: money(raw.cost),
     material: text(raw.material, 40),
-    shape: text(raw.shape, 40),
+    shape: normalizeShape(raw.shape),
     audience: text(raw.audience, 40),
     supplier: text(raw.supplier, 40),
     detail: text(raw.detail, 80),
@@ -160,6 +182,7 @@ function load() {
 
   function take(item, fromSeed) {
     const product = normalize(item || {});
+    if (!fromSeed && text(item && item.shape, 40) !== product.shape) changed = true;
     const code = product.code.toLowerCase();
     if (!product.id || !product.code) return false;
     if (fromSeed ? wasRemoved(product, removed) : removed.ids.has(product.id)) return false;
@@ -344,7 +367,7 @@ function applyEdit(current, input) {
     photos: input.photos != null ? input.photos : current.photos,
     cost: "cost" in input ? input.cost : current.cost,
     material: "material" in input ? input.material : current.material,
-    shape: "shape" in input ? input.shape : current.shape,
+    shape: "shape" in input ? normalizeShape(input.shape) : current.shape,
     audience: "audience" in input ? input.audience : current.audience,
     supplier: "supplier" in input ? input.supplier : current.supplier,
     detail: "detail" in input ? input.detail : current.detail,
