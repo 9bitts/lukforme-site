@@ -2233,10 +2233,10 @@ function purchaseTable(records) {
 }
 
 function statementTable(records) {
-  return financeTable(["Data", "Direção", "Onde", "Valor", "Obs", ""], records, (line) => {
+  return financeTable(["Data", "Direção", "Onde", "Produto", "Valor", "Obs", ""], records, (line) => {
     const tr = document.createElement("tr");
     if (financeDraft && financeDraft.id === line.id) tr.classList.add("admin-editing");
-    tr.append(cellText(showDay(line.date)), cellText(line.direction), cellText(line.place || line.description), cellMoney(line.amount), cellText(line.note));
+    tr.append(cellText(showDay(line.date)), cellText(line.direction), cellText(line.place), cellText(line.description), cellMoney(line.amount), cellText(line.note));
     tr.append(actionCell(() => beginEdit("extrato", line), () => removeEntry(`/api/admin/finance/statements/${encodeURIComponent(line.id)}`)));
     return tr;
   });
@@ -2876,32 +2876,37 @@ function statementForm() {
   const rows = [current ? {
     date: current.date || "",
     direction: current.direction || "Saída",
-    place: current.place || current.description || "",
+    place: current.place || "",
+    description: current.description || "",
     amount: current.amount == null ? "" : current.amount,
     note: current.note || "",
     side: current.side || ""
-  } : { date: "", direction: "Saída", place: "", amount: "", note: "", side: "" }];
+  } : { date: "", direction: "Saída", place: "", description: "", amount: "", note: "", side: "" }];
   const lines = el("div", "admin-lines");
   form.append(el("p", "", "Cada linha é um movimento. Dá para lançar vários de uma vez."), lines);
-  repeatLines(lines, rows, () => ({ date: "", direction: "Saída", place: "", amount: "", note: "", side: "" }), (line, row) => {
+  repeatLines(lines, rows, () => ({ date: "", direction: "Saída", place: "", description: "", amount: "", note: "", side: "" }), (line, row) => {
     const direction = document.createElement("select");
     direction.append(new Option("Saída", "Saída"), new Option("Entrada", "Entrada"));
     direction.value = row.direction || "Saída";
     direction.addEventListener("change", () => { row.direction = direction.value; });
+    const product = inputOf(row.description, (value) => { row.description = value; });
+    product.maxLength = 180;
+    product.placeholder = "Armação, lente, código";
     line.append(
       financeField("Data", inputOf(row.date, (value) => { row.date = value; }, "date")),
       financeField("Direção", direction),
       financeField("Onde", inputOf(row.place, (value) => { row.place = value; })),
       financeField("Valor", inputOf(row.amount, (value) => { row.amount = value; }, "number")),
+      financeField("Produto", product),
       financeField("Obs", inputOf(row.note, (value) => { row.note = value; }))
     );
-  }, (previous) => ({ date: previous.date, direction: previous.direction, place: "", amount: "", note: "", side: "" }));
+  }, (previous) => ({ date: previous.date, direction: previous.direction, place: "", description: "", amount: "", note: "", side: "" }), "Adicionar movimento");
   const { row, save } = formButtons(current ? "Guardar lançamento" : "Lançar no extrato");
   form.append(row);
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     save.disabled = true;
-    const filled = rows.filter((entry, index) => index === 0 || entry.place || entry.amount);
+    const filled = rows.filter((entry, index) => index === 0 || entry.place || entry.description || entry.amount);
     try {
       const payload = await api("/api/admin/finance/statements", {
         method: "POST",
@@ -2911,6 +2916,7 @@ function statementForm() {
             date: entry.date,
             direction: entry.direction,
             place: entry.place,
+            description: entry.description,
             amount: Number(entry.amount || 0),
             note: entry.note,
             side: index === 0 && current ? current.side : undefined
@@ -3039,7 +3045,7 @@ function taskForm() {
   return form;
 }
 
-function repeatLines(host, rows, blank, draw, seed) {
+function repeatLines(host, rows, blank, draw, seed, addLabel) {
   const paintRows = () => {
     host.replaceChildren();
     rows.forEach((row, index) => {
@@ -3055,7 +3061,7 @@ function repeatLines(host, rows, blank, draw, seed) {
       line.append(remove);
       host.append(line);
     });
-    const add = el("button", "btn btn-line", "Adicionar item");
+    const add = el("button", "btn btn-line", addLabel || "Adicionar item");
     add.type = "button";
     add.addEventListener("click", () => {
       const previous = rows[rows.length - 1];

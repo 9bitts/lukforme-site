@@ -114,7 +114,7 @@ function normalizeStatement(raw) {
     id: text(raw.id, 40),
     date: day(raw.date),
     place: text(raw.place, 160),
-    description: text(raw.description, 80),
+    description: text(raw.description, 180),
     amount: money(raw.amount) || 0,
     direction,
     note: text(raw.note, 180),
