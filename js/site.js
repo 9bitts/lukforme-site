@@ -121,13 +121,23 @@ function photoUrl(src) {
 }
 
 function colorPhotos(product) {
+  const variants = variantsOf(product);
   const variant = selectedVariant(product);
-  const own = variant && Array.isArray(variant.photos) ? variant.photos.filter(Boolean) : [];
-  if (own.length) return own.slice(0, 4);
-  if (variant && variant.image) return [variant.image];
-  const shared = Array.isArray(product.photos) ? product.photos.filter(Boolean) : [];
-  if (shared.length) return shared.slice(0, 4);
-  return product.image ? [product.image] : [];
+  const own = (variant && Array.isArray(variant.photos) ? variant.photos : []).filter(Boolean);
+  const shared = (Array.isArray(product.photos) ? product.photos : []).filter(Boolean);
+  const outside = shared.filter((src) => !own.includes(src));
+  if (own.length > 1 && (outside.length === 0 || own.length > shared.length)) return own.slice(0, 4);
+  const cover = (variant && (variant.image || own[0])) || "";
+  const opener = variants[0] || null;
+  const useShared = shared.length > 0 && (!variant || variant === opener || !cover);
+  const list = [];
+  const add = (src) => {
+    if (src && !list.includes(src)) list.push(src);
+  };
+  add(cover);
+  if (useShared) shared.forEach(add);
+  if (!list.length) add(product.image);
+  return list.slice(0, 12);
 }
 
 function paintImage(img, product) {

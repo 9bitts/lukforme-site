@@ -243,7 +243,10 @@ function productPhotos(product) {
   };
   add(product.image);
   (Array.isArray(product.photos) ? product.photos : []).forEach(add);
-  (product.variants || []).forEach((variant) => add(variant.image));
+  (product.variants || []).forEach((variant) => {
+    add(variant.image);
+    (Array.isArray(variant.photos) ? variant.photos : []).forEach(add);
+  });
   return photos.slice(0, 12);
 }
 
@@ -1351,7 +1354,7 @@ function fillCatalogList(list) {
       button.append(box, img);
     } else button.append(box, el("div", "admin-ph"));
     const copy = el("div");
-    const photoCount = Array.isArray(product.photos) ? product.photos.length : 0;
+    const photoCount = productPhotos(product).length;
     copy.append(
       el("strong", "", product.title || product.name || product.line || product.code),
       el("span", "", `${[product.code, product.brand, product.group].filter(Boolean).join(" · ")}${photoCount > 1 ? ` · ${photoCount} fotos` : ""}`)
@@ -1569,7 +1572,7 @@ function editorForm() {
   internal.append(costField(), choiceField("Formato", "shape", SHAPES));
   const internalMore = el("div", "admin-grid");
   internalMore.append(textField("Fornecedor", "supplier", 40), textField("Tamanho", "fit", 8), textField("Detalhe", "detail", 80), textField("Pedir", "reorder", 20));
-  form.append(internal, internalMore, el("h2", "", "Cores"), el("p", "admin-meta", "Cada cor tem até 4 fotos. A primeira é a capa dessa cor. Desmarque No site na cor que ainda está sem foto."));
+  form.append(internal, internalMore, el("h2", "", "Cores"), el("p", "admin-meta", "Cada cor tem até 4 fotos. A primeira é a capa dessa cor. A lista abre com a capa da primeira cor marcada No site. Em outra cor, use Abrir a lista para ela passar a ser essa capa. Desmarque No site na cor que ainda está sem foto."));
   const colors = el("div", "admin-colors");
   (draft.variants || []).forEach((variant, index) => colors.append(colorRow(variant, index)));
   form.append(colors);
@@ -1631,7 +1634,130 @@ function stockField() {
   return row;
 }
 
+function openingVariant() {
+  const list = draft.variants || [];
+  return list.find((variant) => variant.visible !== false) || list[0] || null;
+}
+
+function colorHasOwnGallery(variant) {
+  if (!variant) return false;
+  const own = colorShots(variant);
+  if (own.length < 2) return false;
+  const shared = (Array.isArray(draft.photos) ? draft.photos : []).filter(Boolean);
+  const outside = shared.filter((src) => !own.includes(src));
+  return outside.length === 0 || own.length > shared.length;
+}
+
+function alignCover() {
+  const variant = openingVariant();
+  if (!variant || variant.visible === false) return;
+  const shared = (Array.isArray(draft.photos) ? draft.photos : []).filter(Boolean);
+  if (!colorHasOwnGallery(variant) && shared.length > 1) return;
+  const image = colorShots(variant)[0];
+  if (image) draft.image = image;
+}
+
+function openWithColor(index) {
+  const list = draft.variants || [];
+  if (!list[index]) return;
+  const [item] = list.splice(index, 1);
+  item.visible = true;
+  list.unshift(item);
+  alignCover();
+  status = `${clean(item.name) || "Esta cor"} abre a lista. Salve para guardar.`;
+  editorStamp = "";
+  refreshCatalog();
+}
+
+function reorderColorPhoto(variant, index, delta) {
+  const photos = colorShots(variant).slice();
+  const next = index + delta;
+  if (next < 0 || next >= photos.length) return;
+  const [item] = photos.splice(index, 1);
+  photos.splice(next, 0, item);
+  variant.photos = photos;
+  variant.image = photos[0] || "";
+  alignCover();
+  status = "Ordem das fotos alterada. Salve para guardar.";
+  editorStamp = "";
+  refreshCatalog();
+}
+
 function galleryField() {
+  const variant = openingVariant();
+  if (colorHasOwnGallery(variant)) return colorGalleryField(variant);
+  return sharedGalleryField(variant);
+}
+
+function colorGalleryField(variant) {
+  const wrap = el("div", "admin-field");
+  const name = clean(variant.name) || "esta cor";
+  wrap.append(el("label", "", `Fotos · ${name}`));
+  const photos = colorShots(variant);
+  const row = el("div", "admin-angles");
+  photos.forEach((src, index) => {
+    const card = el("div");
+    const button = el("button", `admin-thumb${index === 0 ? " is-cover" : ""}`);
+    button.type = "button";
+    button.title = "Ampliar foto";
+    const img = document.createElement("img");
+    img.src = photoUrl(src);
+    img.alt = `Foto ${index + 1} de ${name}`;
+    button.append(img);
+    button.addEventListener("click", () => openPhoto(colorShots(variant), index));
+    const tools = el("div", "admin-photo-tools");
+    const coverButton = el("button", "linkish", index === 0 ? "Capa" : "Tornar capa");
+    coverButton.type = "button";
+    coverButton.disabled = index === 0;
+    coverButton.title = "Foto que abre a lista e a ficha";
+    coverButton.addEventListener("click", () => reorderColorPhoto(variant, index, -index));
+    const earlier = el("button", "linkish", "←");
+    earlier.type = "button";
+    earlier.disabled = index === 0;
+    earlier.title = "Mover esta foto para antes";
+    earlier.setAttribute("aria-label", "Mover para antes");
+    earlier.addEventListener("click", () => reorderColorPhoto(variant, index, -1));
+    const later = el("button", "linkish", "→");
+    later.type = "button";
+    later.disabled = index === photos.length - 1;
+    later.title = "Mover esta foto para depois";
+    later.setAttribute("aria-label", "Mover para depois");
+    later.addEventListener("click", () => reorderColorPhoto(variant, index, 1));
+    const remove = el("button", "linkish", "Tirar");
+    remove.type = "button";
+    remove.addEventListener("click", () => {
+      putColorPhoto(variant, index, "");
+      status = "Foto retirada. Salve para guardar.";
+      editorStamp = "";
+      refreshCatalog();
+    });
+    tools.append(coverButton, earlier, later, remove);
+    card.append(button, tools);
+    row.append(card);
+  });
+  const file = document.createElement("input");
+  file.type = "file";
+  file.accept = "image/*";
+  file.addEventListener("change", () => uploadInto(file, (image) => {
+    const shots = colorShots(variant);
+    if (shots.includes(image)) return;
+    if (shots.length >= 4) {
+      status = "Essa cor já tem 4 fotos. Tire uma para enviar outra.";
+    } else {
+      putColorPhoto(variant, shots.length, image);
+      status = "Foto enviada. Salve para guardar.";
+    }
+    editorStamp = "";
+    refreshCatalog();
+  }));
+  const others = (draft.variants || []).filter((item) => item !== variant && item.visible !== false).length;
+  let note = `Estas são as fotos de ${name}, a cor que abre a lista. A capa é a primeira e aparece na vitrine. Na ficha entram todas.`;
+  if (others) note += " Se a pessoa escolhe outra cor, a vitrine e a ficha passam a mostrar as fotos dessa cor.";
+  wrap.append(row, file, el("p", "admin-meta", note));
+  return wrap;
+}
+
+function sharedGalleryField(variant) {
   const wrap = el("div", "admin-field");
   wrap.append(el("label", "", "Fotos"));
   const photos = (Array.isArray(draft.photos) ? draft.photos : []).filter(Boolean).slice(0, 12);
@@ -1682,7 +1808,11 @@ function galleryField() {
     editorStamp = "";
     refreshCatalog();
   }));
-  wrap.append(row, file, el("p", "admin-meta", "Clique na foto para ampliar. Até 12 fotos. Principal é a foto de capa do site. As setas mudam a ordem. Tirar apaga a foto."));
+  const name = variant && clean(variant.name);
+  const several = (draft.variants || []).length > 1;
+  let note = "Clique na foto para ampliar. Até 12 fotos. Principal é a foto de capa do site. As setas mudam a ordem. Tirar apaga a foto.";
+  if (several && name) note += ` A lista abre com a capa de ${name}, a primeira cor marcada No site. Outra cor entra quando a pessoa escolhe essa cor, ou quando você marca Abrir a lista nela.`;
+  wrap.append(row, file, el("p", "admin-meta", note));
   return wrap;
 }
 
@@ -1852,6 +1982,7 @@ function putColorPhoto(variant, index, image) {
   variant.photos = slots.filter(Boolean).slice(0, 4);
   variant.image = variant.photos[0] || "";
   if (!draft.image && variant.image) draft.image = variant.image;
+  if (variant === openingVariant()) alignCover();
 }
 
 function colorRow(variant, index) {
@@ -1861,7 +1992,17 @@ function colorRow(variant, index) {
   visible.checked = variant.visible !== false;
   visible.title = "Desmarque se essa cor ainda não entra no site";
   visible.addEventListener("change", () => {
+    const wasLead = variant === openingVariant();
     variant.visible = visible.checked;
+    alignCover();
+    if (wasLead || variant === openingVariant()) {
+      status = visible.checked
+        ? `${clean(variant.name) || "Esta cor"} entra no site. Salve para guardar.`
+        : "Cor fora do site. A lista abre com a próxima cor. Salve para guardar.";
+      editorStamp = "";
+      refreshCatalog();
+      return;
+    }
     paintChecklist();
   });
   const flag = el("label", "admin-color-flag");
@@ -1882,10 +2023,29 @@ function colorRow(variant, index) {
   remove.type = "button";
   remove.addEventListener("click", () => {
     draft.variants.splice(index, 1);
+    alignCover();
     editorStamp = "";
     refreshCatalog();
   });
   row.append(flag, name, label, color, remove);
+  if ((draft.variants || []).length > 1) {
+    if (variant.visible !== false && variant === openingVariant()) row.append(el("span", "admin-badge", "Abre a lista"));
+    else {
+      const lead = el("button", "linkish", "Abrir a lista");
+      lead.type = "button";
+      lead.title = "Esta cor passa a ser a primeira. A capa dela abre a lista do site.";
+      lead.addEventListener("click", () => {
+        if (!colorShots(variant)[0]) {
+          status = "Envie a capa dessa cor antes de ela abrir a lista.";
+          editorStamp = "";
+          refreshCatalog();
+          return;
+        }
+        openWithColor(index);
+      });
+      row.append(lead);
+    }
+  }
   const shots = el("div", "admin-color-shots");
   const current = colorShots(variant);
   for (let slot = 0; slot < 4; slot += 1) {
@@ -2080,6 +2240,7 @@ async function saveProduct(event) {
   }
   status = "Salvando…";
   paintAdminStatus();
+  alignCover();
   try {
     const data = await api(`/api/admin/products/${encodeURIComponent(draft.id)}`, { method: "PUT", body: JSON.stringify(draft) });
     const index = products.findIndex((item) => item.id === data.product.id);
