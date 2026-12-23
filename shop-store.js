@@ -78,9 +78,9 @@ function variantOf(product, color) {
   return variants.find((item) => item.name.toLowerCase() === String(color).toLowerCase()) || null;
 }
 
-function chargeCents(product, onSale, percent) {
+function chargeCents(product, onSale, percent, variant) {
   const full = Math.round(Number(product.price) * 100);
-  if (!onSale || product.note) return full;
+  if (!onSale || product.note || (variant && variant.availability === "encomenda")) return full;
   return Math.round(full * (100 - percent) / 100);
 }
 
@@ -153,10 +153,10 @@ function quoteLoja(catalog, rawItems, onSale, percent) {
     const variants = Array.isArray(product.variants) ? product.variants : [];
     const variant = variantOf(product, text(source.color, 40));
     if (variants.length > 1 && !variant) fail(`Escolha a cor de ${product.code}.`);
-    const unit = chargeCents(product, onSale, percent);
+    const unit = chargeCents(product, onSale, percent, variant);
     if (!Number.isInteger(unit) || unit < 100) fail(`${product.code} está sem preço para pagamento.`);
     const category = text(product.category, 40);
-    const lensLater = /^grau$/i.test(category) || (/^solar$/i.test(category) && source.degree === true);
+    const lensLater = /^grau/i.test(category) || (/^solar/i.test(category) && source.degree === true);
     const color = variant ? variant.name : "";
     const name = displayName(product);
     const piece = lensLater ? "Somente a armação, sem lente." : "Peça avulsa.";

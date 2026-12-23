@@ -1089,7 +1089,7 @@ input:-webkit-autofill {
 .columns ul, .plain-list { margin: 0; padding-left: 1.1rem; color: var(--text-dim); }
 .numbers {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 0.8rem;
   margin: 1.5rem 0 2rem;
 }

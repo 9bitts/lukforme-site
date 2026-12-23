@@ -115,7 +115,10 @@
     return shop.findProduct ? shop.findProduct(code) : null;
   }
 
-  function unitCents(product) {
+  function unitCents(product, color) {
+    const variants = Array.isArray(product.variants) ? product.variants : [];
+    const variant = color ? variants.find((item) => item.name === color) : null;
+    if (shop.payableFor) return money(shop.payableFor(product, variant));
     return money(shop.payable ? shop.payable(product) : product.price);
   }
 
@@ -179,7 +182,7 @@
       return;
     }
     host.append(laneBlock(cart, "loja", "Armações e acessórios", "A lente de grau não entra neste valor."));
-    host.append(laneBlock(cart, "contato", "Lentes de contato", "O grau é confirmado depois, no WhatsApp."));
+    host.append(laneBlock(cart, "contato", "Lentes de contato e acessórios", "O grau da lente de contato é confirmado depois, no WhatsApp."));
     const more = el("a", "btn btn-line", "Continuar na Lista");
     more.href = "/lista";
     host.append(more);
@@ -194,9 +197,9 @@
       const row = el("div", "buy-line");
       const copy = el("div");
       copy.append(el("strong", "", lineTitle(item, lane)));
-      const unit = lane === "contato" ? (Number(item.cents) || contactCents(item)) : unitCents(productOf(item.code) || { price: 0 });
+      const unit = lane === "contato" ? (Number(item.cents) || contactCents(item)) : unitCents(productOf(item.code) || { price: 0 }, item.color);
       copy.append(el("span", "", brl(unit)));
-      if (lane === "loja" && /^solar$/i.test((productOf(item.code) || {}).category || "")) {
+      if (lane === "loja" && /^solar/i.test((productOf(item.code) || {}).category || "")) {
         const label = el("label", "buy-check");
         const input = document.createElement("input");
         input.type = "checkbox";
@@ -208,11 +211,15 @@
         label.append(input, document.createTextNode(" Quero lente de grau neste solar"));
         copy.append(label);
       }
-      if (lane === "loja" && /^grau$/i.test((productOf(item.code) || {}).category || "")) {
+      if (lane === "loja" && /^grau/i.test((productOf(item.code) || {}).category || "")) {
         copy.append(el("span", "", "Lente a orçar"));
       }
-      if (lane === "loja" && (productOf(item.code) || {}).note) {
-        copy.append(el("span", "", "Sob encomenda · receber em casa ou retirar na loja"));
+      if (lane === "loja") {
+        const product = productOf(item.code) || {};
+        const variant = (product.variants || []).find((entry) => entry.name === item.color);
+        if (product.note || (variant && variant.availability === "encomenda")) {
+          copy.append(el("span", "", "Sob encomenda · receber em casa ou retirar na loja"));
+        }
       }
       const qty = document.createElement("input");
       qty.type = "number";
@@ -265,7 +272,7 @@
       return;
     }
     const form = el("form", "buy-form");
-    form.append(el("h2", "", lane === "contato" ? "Lentes de contato" : "Armações e acessórios"));
+    form.append(el("h2", "", lane === "contato" ? "Lentes de contato e acessórios" : "Armações e acessórios"));
     const status = el("p", "buy-status", "");
     const summary = el("div", "buy-summary");
     form.append(fields(), deliveryFields(), prescriptionFields(cart, lane), summary, status, submitRow());
@@ -358,8 +365,8 @@
     return cart.loja.some((item) => {
       const product = productOf(item.code);
       if (!product) return false;
-      if (/^grau$/i.test(product.category || "")) return true;
-      if (!/^solar$/i.test(product.category || "")) return false;
+      if (/^grau/i.test(product.category || "")) return true;
+      if (!/^solar/i.test(product.category || "")) return false;
       return item.degree === true;
     });
   }

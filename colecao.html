@@ -16,8 +16,8 @@
       var section = "sol";
       function sectionOf(product) {
         var category = product.category || "";
-        if (category === "Solar") return "sol";
-        if (/clip/i.test(category) || product.group === "Clip-on") return "acessorios";
+        if (/^solar/i.test(category)) return "sol";
+        if (/^acess/i.test(category)) return "acessorios";
         return "grau";
       }
       if (modelo) {
@@ -26,7 +26,7 @@
         });
         if (product) section = sectionOf(product);
       } else if (grupo === "Clip-on") {
-        section = "acessorios";
+        section = "grau";
       } else if (grupo === "Flex 360°") {
         section = "grau";
       }

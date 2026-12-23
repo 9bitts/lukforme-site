@@ -2,20 +2,43 @@ const root = document.getElementById("admin");
 const BOOKS = ["geral", "vendas", "compras", "itens", "extrato", "estoque", "pendencias", "clientes"];
 const BOOK_KIND = { vendas: "venda", compras: "compra", itens: "item", extrato: "extrato", estoque: "estoque", pendencias: "pendencia" };
 const BASE_GROUPS = ["Ateliê", "Studio", "Heritage", "Flex 360°", "Clip-on", "A classificar"];
-const BASE_CATEGORIES = ["Grau", "Solar", "Acessório", "Clip-on", "A classificar"];
+const BASE_CATEGORIES = ["Solar", "Solar Esportivo", "Grau", "Grau ClipOn", "Grau Flex 360", "Grau Flex 360 ClipOn", "Grau Esportivo", "Grau Esportivo Fotocromático", "Acessório", "A classificar"];
 const BRANDS = ["Caili", "LFM", "Morena Rosa", "Maria Valentina", "Iodice", "Viller"];
 const AGES = ["Adulto", "Infantil"];
 const GENDERS = ["Feminino", "Masculino", "Unissex"];
 const MATERIALS = ["Acetato", "Metal", "TR90", "Nylon", "Zilo", "Ballgriff", "Aço cirúrgico", "Titânio", "Acetato/Metal", "Titânio/Metal", "Metal/Acetato"];
 const SHAPES = ["Aviador", "Gatinho", "Hexagonal", "Oval", "Quadrado", "Retangular", "Redondo"];
-const ITEM_KINDS = ["Armação", "Lente", "Acessórios", "Lente de contato"];
+const ITEM_KINDS = ["Armação", "Lente", "Acessórios", "Lente de contato", "Manutenção", "Adaptação Lente"];
 const ACCESSORY_REFS = [
-  "Spray capivara", "Spray caveira", "Cordinha Courino", "Cordinha Tecido Sport", "Cordinha Metal",
-  "Cordinha Tec Brilho", "Cordinha Biju", "Cordinha Biju Premium", "Cordinha silicone adulto",
-  "Cordinha silicone infantil", "Cordinha silicone mãozinha", "Extensor de orelha", "Flanela Capivara"
+  ["Spray Capivara", 15], ["Spray Caveira", 49],
+  ["Cordinha courino", 25], ["Cordinha Metal", 29], ["Cordinha Brilho", 35], ["Cordinha Premium", 39],
+  ["Cordinha Tecido Sport", ""], ["Cordinha Tec Brilho", ""], ["Cordinha Biju", ""], ["Cordinha Biju Premium", ""],
+  ["Cordinha silicone adulto", ""], ["Cordinha silicone infantil", ""], ["Cordinha silicone mãozinha", ""],
+  ["Extensor de orelha", ""], ["Flanela Capivara", ""],
+  ["Kit pinça + ventosa", 25], ["Estojo Tradicional", 29], ["Estojo Premium", 49],
+  ["Estojo Ultrassônico", 89], ["Kit Renu Fresh", 59]
 ];
 const CONTACT_REFS = [
-  "Kit pinça + ventosa", "Kit estojo tradicional LC", "Kit estojo premium LC", "Kit estojo ultrassônico LC"
+  ["Biotrue One Day", 190], ["Lunare Anual Blister - Graduada", 140], ["Lunare Anual Cx 2 - Plana", 260],
+  ["Lunare Mensal Blister - Graduada", 110], ["Lunare Mensal CX 2 - plana", 140],
+  ["Natural Look Blister - Graduada", 120], ["Natural Look Cx 2 Plana", 160],
+  ["Optima 38", 150], ["Optima FW", 170], ["Purevision 2", 240], ["Purevision 2 Multifocal", 490],
+  ["Purevision 2 toric", 390], ["Softlens 59", 190], ["Softlens Daily", 190], ["Softlens Multifocal", 420],
+  ["Softlens Toric", 320], ["Starscolors II Blister - Graduada", 90], ["Starscolors II Cx 2 - Plana", 110],
+  ["Ultra", 270], ["Ultra Multifocal", 530], ["Ultra Tórica", 390],
+  ["Acuvue 2", 199], ["Acuvue Oasys", 280], ["Acuvue Oasys Tórica", 330], ["Acuvue Multifocal", 420],
+  ["1 Day", 270], ["1 Day Tórica", 320], ["Moist 1 Day", 240], ["Moist 1-Day Tórica", 290], ["Moist 1-Day Multi", 340],
+  ["Avaira Vitality", 230], ["Biofinity", 260], ["Biofinity Energys", 290], ["Biofinity Multifocal", 510],
+  ["Biofinity Toric", 380], ["Biofinity XR", 310], ["Biofinity XR Toric", 660], ["Biomedics Evolution", 220],
+  ["Clarity 1 day", 210], ["Clarity 1 day multi", 280], ["Clarity 1 day Torica", 270],
+  ["Proclear", 200], ["Proclear 1 day", 190], ["Proclear XR", 210], ["Misight", 940]
+];
+const SERVICE_REFS = [
+  ["Troca de bateria", 10], ["Fundo solto (cola)", 25], ["Ponteiros Soltos", 20],
+  ["Pulseira tradicional", 25], ["Pulseira de couro legítimo", 80], ["Pulseira de silicone tradicional", 50],
+  ["Pulseira de silicone original/próxima", ""], ["Ferragens (peça nova)", 25], ["Pino mola", 10],
+  ["Ajuste e alinhamento da armação", ""], ["Troca de plaqueta, parafuso e ponteira", ""],
+  ["Limpeza das lentes e da armação", ""], ["Ultrassom para estojo de lente de contato", ""]
 ];
 const PAY_METHODS = ["Pix", "Crédito", "Débito", "Dinheiro", "Boleto"];
 const LENS_MATERIALS = ["Resina", "1.60", "Policarbonato", "1.67", "1.74"];
@@ -251,9 +274,9 @@ function productPhotos(product) {
 }
 
 function storeHref(product) {
-  const path = product.category === "Solar"
+  const path = /^solar/i.test(product.category || "")
     ? "/oculos-de-sol"
-    : (/clip/i.test(product.category) || product.group === "Clip-on" ? "/acessorios" : "/oculos-de-grau");
+    : (/^acess/i.test(product.category || "") ? "/acessorios" : "/oculos-de-grau");
   return `${path}?modelo=${encodeURIComponent(product.code)}`;
 }
 
@@ -362,9 +385,27 @@ function choices(key, base) {
 
 function monthLabel(value) {
   if (!value || value === "tudo") return "Tudo";
+  if (value === "hoje") return "Hoje";
+  if (value === "semana") return "Esta semana";
   const match = String(value).match(/^(\d{4})-(\d{2})$/);
   if (!match) return value;
   return `${MONTHS[Number(match[2]) - 1] || match[2]} ${match[1]}`;
+}
+
+function todayStamp() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+
+function weekBounds(today) {
+  const [year, month, day] = today.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  const weekday = date.getUTCDay();
+  const mondayShift = weekday === 0 ? -6 : 1 - weekday;
+  const monday = new Date(date);
+  monday.setUTCDate(date.getUTCDate() + mondayShift);
+  const sunday = new Date(monday);
+  sunday.setUTCDate(monday.getUTCDate() + 6);
+  return [monday.toISOString().slice(0, 10), sunday.toISOString().slice(0, 10)];
 }
 
 function showDay(value) {
@@ -1572,14 +1613,14 @@ function editorForm() {
   internal.append(costField(), choiceField("Formato", "shape", SHAPES));
   const internalMore = el("div", "admin-grid");
   internalMore.append(textField("Fornecedor", "supplier", 40), textField("Tamanho", "fit", 8), textField("Detalhe", "detail", 80), textField("Pedir", "reorder", 20));
-  form.append(internal, internalMore, el("h2", "", "Cores"), el("p", "admin-meta", "Cada cor tem até 4 fotos. A primeira é a capa dessa cor. A lista abre com a capa da primeira cor marcada No site. Em outra cor, use Abrir a lista para ela passar a ser essa capa. Desmarque No site na cor que ainda está sem foto."));
+  form.append(internal, internalMore, el("h2", "", "Cores"), el("p", "admin-meta", "Cada cor tem até 4 fotos. A primeira é a capa dessa cor. A lista abre com a capa da primeira cor no site. Em outra cor, use Abrir a lista para ela passar a ser essa capa. Na loja vende na hora. Só no site aparece como encomenda. Fora do site some da vitrine."));
   const colors = el("div", "admin-colors");
   (draft.variants || []).forEach((variant, index) => colors.append(colorRow(variant, index)));
   form.append(colors);
   const add = el("button", "linkish", "Adicionar cor");
   add.type = "button";
   add.addEventListener("click", () => {
-    draft.variants.push({ name: `C${draft.variants.length + 1}`, image: "", photos: [], color: "#8a6844", visible: false });
+    draft.variants.push({ name: `C${draft.variants.length + 1}`, image: "", photos: [], color: "#8a6844", visible: false, availability: "loja" });
     editorStamp = "";
     refreshCatalog();
   });
@@ -1985,20 +2026,26 @@ function putColorPhoto(variant, index, image) {
   if (variant === openingVariant()) alignCover();
 }
 
+function colorPlace(variant) {
+  if (variant.visible === false) return "fora";
+  return variant.availability === "encomenda" ? "encomenda" : "loja";
+}
+
 function colorRow(variant, index) {
   const row = el("div", "admin-color");
-  const visible = document.createElement("input");
-  visible.type = "checkbox";
-  visible.checked = variant.visible !== false;
-  visible.title = "Desmarque se essa cor ainda não entra no site";
-  visible.addEventListener("change", () => {
+  const place = document.createElement("select");
+  place.append(new Option("Na loja", "loja"), new Option("Só no site", "encomenda"), new Option("Fora do site", "fora"));
+  place.value = colorPlace(variant);
+  place.title = "Na loja vende na hora. Só no site aparece como encomenda. Fora do site some da vitrine.";
+  place.addEventListener("change", () => {
     const wasLead = variant === openingVariant();
-    variant.visible = visible.checked;
+    variant.visible = place.value !== "fora";
+    variant.availability = place.value === "encomenda" ? "encomenda" : "loja";
     alignCover();
     if (wasLead || variant === openingVariant()) {
-      status = visible.checked
-        ? `${clean(variant.name) || "Esta cor"} entra no site. Salve para guardar.`
-        : "Cor fora do site. A lista abre com a próxima cor. Salve para guardar.";
+      status = place.value === "fora"
+        ? "Cor fora do site. A lista abre com a próxima cor. Salve para guardar."
+        : `${clean(variant.name) || "Esta cor"} entra no site. Salve para guardar.`;
       editorStamp = "";
       refreshCatalog();
       return;
@@ -2006,7 +2053,7 @@ function colorRow(variant, index) {
     paintChecklist();
   });
   const flag = el("label", "admin-color-flag");
-  flag.append(visible, document.createTextNode("No site"));
+  flag.append(place);
   const name = document.createElement("input");
   name.value = variant.name || "";
   name.placeholder = "Nome da cor";
@@ -2293,11 +2340,18 @@ async function removeProduct() {
 }
 
 function financeKeep(date) {
-  return financeMonth === "tudo" || String(date || "").slice(0, 7) === financeMonth;
+  const stamp = String(date || "").slice(0, 10);
+  if (!financeMonth || financeMonth === "tudo") return true;
+  if (financeMonth === "hoje") return stamp === todayStamp();
+  if (financeMonth === "semana") {
+    const [start, end] = weekBounds(todayStamp());
+    return stamp >= start && stamp <= end;
+  }
+  return stamp.slice(0, 7) === financeMonth;
 }
 
 function financeRows() {
-  const book = finance || { sales: [], purchases: [], statement: [], stock: [], tasks: [], months: ["tudo"] };
+  const book = finance || { sales: [], purchases: [], statement: [], stock: [], tasks: [], months: ["tudo", "hoje", "semana"] };
   return {
     sales: book.sales.filter((item) => financeKeep(item.date)),
     payments: book.purchases.filter((item) => item.source !== "item" && financeKeep(item.date)),
@@ -2350,8 +2404,9 @@ function financeTools() {
   const tools = el("div", "admin-tools");
   const month = document.createElement("select");
   month.dataset.financeMonth = "true";
-  rows.months.forEach((value) => month.append(new Option(monthLabel(value), value)));
-  if (!rows.months.includes(financeMonth)) financeMonth = "tudo";
+  const periods = [...new Set(["tudo", "hoje", "semana", ...(rows.months || [])])];
+  periods.forEach((value) => month.append(new Option(monthLabel(value), value)));
+  if (!periods.includes(financeMonth)) financeMonth = "tudo";
   month.value = financeMonth;
   month.addEventListener("change", () => {
     financeMonth = month.value;
@@ -2923,16 +2978,27 @@ function itemsDiscount(items) {
   return items.reduce((sum, item) => sum + (Number(item.discount) || 0), 0);
 }
 
+function saleRefs(kind) {
+  if (/acess/i.test(kind)) return ACCESSORY_REFS;
+  if (/contato/i.test(kind)) return CONTACT_REFS;
+  if (/manuten/i.test(kind)) return SERVICE_REFS;
+  return [];
+}
+
 function fillReferenceList(list, kind) {
   list.replaceChildren();
-  if (/acess/i.test(kind)) ACCESSORY_REFS.forEach((name) => list.append(new Option(name, name)));
-  else if (/contato/i.test(kind)) CONTACT_REFS.forEach((name) => list.append(new Option(name, name)));
-  else if (/arma/i.test(kind)) {
+  saleRefs(kind).forEach(([name]) => list.append(new Option(name, name)));
+  if (/arma/i.test(kind)) {
     products.forEach((product) => {
       const label = [product.code, product.title || product.name || product.line].filter(Boolean).join(" · ");
       list.append(new Option(label, product.code));
     });
   }
+}
+
+function catalogPrice(kind, reference) {
+  const found = saleRefs(kind).find(([name]) => name.toLowerCase() === clean(reference).toLowerCase());
+  return found && found[1] !== "" ? found[1] : "";
 }
 
 function selectOf(options, value, onChange) {
@@ -3590,10 +3656,11 @@ function saleForm(options) {
     reference.setAttribute("list", listId);
     const warn = el("p", "admin-warn", "");
     const lensBox = lensSections(item);
+    const price = inputOf(item.price, (value) => { item.price = value; syncTotals(); }, "number");
     const tune = () => {
       fillReferenceList(list, item.item);
       const frame = /arma/i.test(item.item || "");
-      reference.placeholder = !item.item ? "" : frame ? "Código do catálogo" : (/acess|contato/i.test(item.item || "") ? "Escolha ou digite" : "Nome no laboratório");
+      reference.placeholder = !item.item ? "" : frame ? "Código do catálogo" : (/acess|contato|manuten/i.test(item.item || "") ? "Escolha ou digite" : "Nome no laboratório");
       const code = clean(reference.value).toUpperCase();
       warn.textContent = frame && code && !products.some((product) => product.code.toUpperCase() === code)
         ? "Esse código não está no catálogo."
@@ -3601,12 +3668,22 @@ function saleForm(options) {
       lensBox.hidden = !isGradeLens(item.item);
       syncTotals();
     };
+    const fillPrice = () => {
+      const priced = catalogPrice(item.item, item.reference);
+      if (priced !== "" && (item.price === "" || item.price == null)) {
+        item.price = priced;
+        price.value = priced;
+      }
+    };
     kind.addEventListener("change", () => {
       item.item = kind.value;
+      fillPrice();
       tune();
     });
-    reference.addEventListener("input", tune);
-    const price = inputOf(item.price, (value) => { item.price = value; syncTotals(); }, "number");
+    reference.addEventListener("input", () => {
+      fillPrice();
+      tune();
+    });
     const discount = inputOf(item.discount, (value) => { item.discount = value; syncTotals(); }, "number");
     const referenceField = financeField("Referência", reference);
     referenceField.append(list, warn);

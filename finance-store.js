@@ -297,9 +297,31 @@ function round(value) {
   return Math.round(value * 100) / 100;
 }
 
+function todayStamp() {
+  return businessDay();
+}
+
+function weekBounds(today) {
+  const [year, month, day] = String(today || "").split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  const weekday = date.getUTCDay();
+  const mondayShift = weekday === 0 ? -6 : 1 - weekday;
+  const monday = new Date(date);
+  monday.setUTCDate(date.getUTCDate() + mondayShift);
+  const sunday = new Date(monday);
+  sunday.setUTCDate(monday.getUTCDate() + 6);
+  return [monday.toISOString().slice(0, 10), sunday.toISOString().slice(0, 10)];
+}
+
 function inMonth(date, month) {
+  const stamp = String(date || "").slice(0, 10);
   if (!month || month === "tudo") return true;
-  return String(date || "").slice(0, 7) === month;
+  if (month === "hoje") return stamp === todayStamp();
+  if (month === "semana") {
+    const [start, end] = weekBounds(todayStamp());
+    return stamp >= start && stamp <= end;
+  }
+  return stamp.slice(0, 7) === month;
 }
 
 function months() {
@@ -307,7 +329,7 @@ function months() {
   for (const sale of book.sales) if (sale.date) found.add(sale.date.slice(0, 7));
   for (const purchase of book.purchases) if (purchase.date) found.add(purchase.date.slice(0, 7));
   for (const line of book.statement) if (line.date) found.add(line.date.slice(0, 7));
-  return ["tudo", ...[...found].sort()];
+  return ["tudo", "hoje", "semana", ...[...found].sort()];
 }
 
 function filtered(month) {
@@ -765,7 +787,7 @@ function fitCells(sale) {
 }
 
 function workbook(month) {
-  const chosen = months().includes(month) ? month : "tudo";
+  const chosen = months().includes(month) || month === "hoje" || month === "semana" ? month : "tudo";
   const rows = filtered(chosen);
   const summary = summarize(rows);
   const label = chosen === "tudo" ? "Tudo" : chosen;

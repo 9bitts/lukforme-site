@@ -34,19 +34,30 @@ function salePrice(price) {
   return Math.round(cents * (100 - CAMPAIGN_PERCENT) / 100) / 100;
 }
 
-function onSale(product) {
-  return campaignOn() && !product.note;
+function variantOnOrder(product, variant) {
+  if (product && product.note) return true;
+  const chosen = variant || selectedVariant(product);
+  return Boolean(chosen && chosen.availability === "encomenda");
 }
 
-function orderLabel(product) {
+function onSale(product, variant) {
+  return campaignOn() && !variantOnOrder(product, variant);
+}
+
+function orderLabel(product, variant) {
+  if (variantOnOrder(product, variant) && !String(product.note || "").trim()) return "Sob encomenda";
   const note = String(product.note || "").trim();
   if (!note) return "";
   if (/^(em falta|encomendar|sob encomenda)$/i.test(note)) return "Sob encomenda";
   return note;
 }
 
-function payable(product) {
-  return onSale(product) ? salePrice(product.price) : product.price;
+function payable(product, variant) {
+  return onSale(product, variant) ? salePrice(product.price) : product.price;
+}
+
+function payableFor(product, variant) {
+  return payable(product, variant);
 }
 
 function fillPrice(node, product) {
@@ -71,10 +82,10 @@ function productText(product) {
   const label = product.title || displayName(product);
   const title = `${label} ${product.code}`;
   const name = `${title} (${product.category})${color}`;
-  if (onSale(product)) {
+  if (onSale(product, variant)) {
     return `Olá, Luk for Me. Quero a armação ${name} na Black November, com 20%: de ${brl(product.price)} por ${brl(salePrice(product.price))}.`;
   }
-  if (product.note) {
+  if (variantOnOrder(product, variant)) {
     return `Olá, Luk for Me. Quero encomendar a armação ${name}, ${brl(product.price)}. Posso receber em casa ou retirar na loja.`;
   }
   return `Olá, Luk for Me. Quero a armação ${name}, ${brl(product.price)}.`;
@@ -212,7 +223,7 @@ function syncColor(product) {
     });
   });
   const link = dialog?.querySelector("[data-wa]");
-  if (dialog?.open && link?.dataset.product === product.id) link.href = waHref(productText(product));
+  if (dialog?.open && link?.dataset.product === product.id) openProduct(product);
 }
 
 function swatchRow(product) {
@@ -269,25 +280,26 @@ function openProduct(product) {
   if (count) bits.push(`${count} ${count === 1 ? "cor" : "cores"}`);
   meta.textContent = bits.join(" · ");
   fillPrice(price, product);
-  note.textContent = product.note
+  const ordered = variantOnOrder(product);
+  note.textContent = ordered
     ? `Sob encomenda: não está na loja física. No pagamento, escolha receber em casa ou retirar na loja.${product.description ? ` ${product.description}` : ""}`
     : product.description
     ? product.description
-    : product.category === "Acessório" || product.category === "Clip-on"
+    : /^acess/i.test(product.category || "")
       ? "O pagamento é desta peça."
-      : product.category === "Solar"
+      : /^solar/i.test(product.category || "")
         ? "O pagamento é do óculos. Se quiser lente de grau, marque isso no carrinho."
         : onSale(product)
           ? `Campanha até ${campaignUntil()}: ${CAMPAIGN_PERCENT}% nesta armação. O pagamento é só da armação. A receita, se houver, entra no checkout.`
           : "O pagamento é só da armação. A lente de grau é orçada depois, no mesmo pedido.";
   link.dataset.product = product.id;
   link.href = waHref(productText(product));
-  link.textContent = product.note ? "Encomendar no WhatsApp" : "Pedir no WhatsApp";
-  link.className = product.note ? "btn btn-dark" : "btn btn-line";
+  link.textContent = ordered ? "Encomendar no WhatsApp" : "Pedir no WhatsApp";
+  link.className = ordered ? "btn btn-dark" : "btn btn-line";
   const pay = dialog.querySelector("[data-pay]");
   const add = dialog.querySelector("[data-cart-add]");
   const payStatus = dialog.querySelector("[data-pay-status]");
-  const accessory = product.category === "Acessório" || product.category === "Clip-on";
+  const accessory = /^acess/i.test(product.category || "");
   let tryOn = dialog.querySelector("[data-try]");
   if (!tryOn && pay) {
     tryOn = el("a", "btn btn-line");
@@ -357,7 +369,7 @@ function cardFor(product) {
     ph.append(glassesMark(), el("span", "", product.code));
     media.append(ph);
   }
-  if (product.note) media.append(el("span", "badge", orderLabel(product)));
+  if (variantOnOrder(product)) media.append(el("span", "badge", orderLabel(product)));
   else if (onSale(product)) media.append(el("span", "badge badge-sale", "20%"));
   const copy = el("div", "card-copy");
   const price = el("p", "card-price");
@@ -415,8 +427,8 @@ function initFeatured() {
 
 function sectionOf(product) {
   const category = product.category || "";
-  if (category === "Solar") return "sol";
-  if (/clip/i.test(category) || product.group === "Clip-on") return "acessorios";
+  if (/^solar/i.test(category)) return "sol";
+  if (/^acess/i.test(category)) return "acessorios";
   return "grau";
 }
 
@@ -462,7 +474,9 @@ function initCatalog() {
   function paintTipos() {
     if (!tipos) return;
     tipos.replaceChildren();
-    kinds.forEach((name) => {
+    const shown = kinds.filter((name) => name === "todos" || catalog.some((item) => sectionOf(item) === name));
+    if (!shown.includes(kind)) kind = "todos";
+    shown.forEach((name) => {
       const button = el("button", "chip", kindLabel[name]);
       button.type = "button";
       button.setAttribute("aria-pressed", String(kind === name));
@@ -604,7 +618,7 @@ function initDialog() {
       if (!product || !window.LUK_CART) return;
       window.LUK_CART.addProduct(product);
       payStatus.hidden = false;
-      payStatus.textContent = product.note ? "No carrinho. Sob encomenda: receber em casa ou retirar na loja." : "No carrinho.";
+      payStatus.textContent = variantOnOrder(product) ? "No carrinho. Sob encomenda: receber em casa ou retirar na loja." : "No carrinho.";
     });
     pay.addEventListener("click", () => {
       const product = catalog.find((item) => item.id === dialog.dataset.product);
@@ -860,6 +874,7 @@ window.LUK = {
   findProduct,
   payable,
   selectedVariant,
+  payableFor,
   displayName,
   brl
 };
@@ -937,6 +952,11 @@ function initProductPage() {
   document.querySelectorAll('a[href^="/provador"]').forEach((link) => {
     link.href = `/provador?${query}`;
   });
+  const vitrine = document.querySelector("[data-vitrine]");
+  if (vitrine) {
+    const section = sectionOf(product);
+    vitrine.href = section === "sol" ? "/oculos-de-sol" : section === "acessorios" ? "/acessorios" : "/oculos-de-grau";
+  }
 }
 
 initNav();

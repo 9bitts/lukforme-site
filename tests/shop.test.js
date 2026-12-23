@@ -241,3 +241,29 @@ test("ficha da armação separa marca, público e coleção", () => {
   assert.equal(named.audience, "Unissex");
   assert.equal(named.material, "Injetado");
 });
+
+test("tipo antigo entra na lista da ótica e a cor pode ficar só no site", () => {
+  const clip = store.create({
+    code: "ZZCLIP1",
+    price: 420,
+    category: "Acetato Clip On",
+    group: "Clip-on",
+    title: "Clip teste",
+    variants: [{ name: "C1", image: "", color: "#111111", visible: true, availability: "encomenda" }]
+  });
+  assert.equal(clip.category, "Grau ClipOn");
+  const saved = store.update(clip.id, {
+    ...clip,
+    variants: [{ name: "C1", image: "", photos: [], color: "#111111", visible: true, availability: "encomenda" }]
+  });
+  assert.equal(saved.variants[0].availability, "encomenda");
+  const shown = store.list().find((item) => item.code === "ZZCLIP1");
+  assert.equal(shown.variants[0].availability, "encomenda");
+});
+
+test("financeiro aceita o recorte de hoje e da semana", () => {
+  const months = finance.snapshot().months;
+  assert.ok(months.includes("hoje"));
+  assert.ok(months.includes("semana"));
+  assert.match(finance.workbook("hoje"), /Tudo|Hoje|Data/);
+});

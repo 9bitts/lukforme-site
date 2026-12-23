@@ -110,12 +110,34 @@ function money(value) {
   return Math.round(number * 100) / 100;
 }
 
+function mappedCategory(raw) {
+  const cat = text(raw && raw.category, 40);
+  const group = text(raw && raw.group, 40);
+  const known = ["Solar", "Solar Esportivo", "Grau", "Grau ClipOn", "Grau Flex 360", "Grau Flex 360 ClipOn", "Grau Esportivo", "Grau Esportivo Fotocromático", "Acessório", "A classificar"];
+  if (known.includes(cat)) return cat;
+  const blob = `${cat} ${group}`;
+  if (/clip/i.test(blob) && /flex/i.test(blob)) return "Grau Flex 360 ClipOn";
+  if (/clip/i.test(blob)) return "Grau ClipOn";
+  if (/flex\s*360/i.test(blob)) return "Grau Flex 360";
+  if (/^solar/i.test(cat)) return /esport/i.test(cat) ? "Solar Esportivo" : "Solar";
+  if (/^grau$/i.test(cat) || /^acetato$/i.test(cat)) return "Grau";
+  if (/acess/i.test(cat)) return "Acessório";
+  return cat || "A classificar";
+}
+
+function kindOf(category) {
+  const value = String(category || "");
+  if (/^solar/i.test(value)) return "sol";
+  if (/^acess/i.test(value)) return "acessorios";
+  return "grau";
+}
+
 function normalize(raw) {
   const fromSize = parseSize(raw.size);
   const variants = Array.isArray(raw.variants) ? raw.variants : [];
   return {
     id: text(raw.id, 80),
-    category: text(raw.category, 40),
+    category: mappedCategory(raw),
     group: text(raw.group, 40),
     line: text(raw.line, 40),
     code: text(raw.code, 40),
@@ -158,7 +180,8 @@ function normalize(raw) {
         image: photos[0] || image,
         photos,
         color: /^#[0-9a-fA-F]{6}$/.test(String(variant.color || "")) ? String(variant.color).toLowerCase() : "#8a6844",
-        visible: variant.visible !== false
+        visible: variant.visible !== false,
+        availability: variant.availability === "encomenda" ? "encomenda" : "loja"
       };
     })
   };
@@ -223,7 +246,7 @@ function load() {
 
   function take(item, fromSeed) {
     const product = normalize(item || {});
-    if (!fromSeed && text(item && item.shape, 40) !== product.shape) changed = true;
+    if (!fromSeed && (text(item && item.shape, 40) !== product.shape || text(item && item.category, 40) !== product.category)) changed = true;
     const code = product.code.toLowerCase();
     if (!product.id || !product.code) return false;
     if (fromSeed ? wasRemoved(product, removed) : removed.ids.has(product.id)) return false;
@@ -343,6 +366,7 @@ function toPublic(product) {
     price: product.price,
     priceLabel: priceLabel(product.price),
     note: product.note,
+    availability: variants.some((variant) => variant.availability === "encomenda") && variants.every((variant) => variant.availability === "encomenda") ? "encomenda" : "",
     size,
     horizontal: product.horizontal,
     bridge: product.bridge,
@@ -354,7 +378,8 @@ function toPublic(product) {
       name: variant.name,
       image: variant.image,
       photos: Array.isArray(variant.photos) && variant.photos.length ? variant.photos.slice(0, 4) : undefined,
-      color: variant.color
+      color: variant.color,
+      availability: variant.availability === "encomenda" ? "encomenda" : "loja"
     }))
   };
 }
@@ -703,8 +728,9 @@ function uploadFile(relative) {
 }
 
 function sectionPath(product) {
-  if (product.category === "Solar") return "/oculos-de-sol";
-  if (/clip/i.test(product.category) || product.group === "Clip-on") return "/acessorios";
+  const kind = kindOf(product.category);
+  if (kind === "sol") return "/oculos-de-sol";
+  if (kind === "acessorios") return "/acessorios";
   return "/oculos-de-grau";
 }
 
@@ -746,7 +772,7 @@ function feedXml(origin) {
       if (variant.name) page.searchParams.set("cor", variant.name);
       const image = variant.image || product.image;
       if (!image) continue;
-      const category = product.category === "Solar" || product.group === "Clip-on" ? "178" : "524";
+      const category = kindOf(product.category) === "sol" ? "178" : "524";
       items.push(`    <item>
       <g:id>${xml(shoppingId(product.code, variant.name, used))}</g:id>
       <g:item_group_id>${xml(product.code)}</g:item_group_id>
@@ -754,7 +780,7 @@ function feedXml(origin) {
       <g:description>${xml(description)}</g:description>
       <g:link>${xml(page.href)}</g:link>
       <g:image_link>${xml(new URL(image, `${base}/`).href)}</g:image_link>
-      <g:availability>${product.note ? "preorder" : "in_stock"}</g:availability>
+      <g:availability>${product.note || variant.availability === "encomenda" ? "preorder" : "in_stock"}</g:availability>
       <g:price>${product.price.toFixed(2)} BRL</g:price>
       <g:brand>Luk for Me</g:brand>
       <g:condition>new</g:condition>

@@ -11,10 +11,10 @@ window.PROVADOR = [
       {
         "name": "C2",
         "color": "#5e766e",
-        "image": "/assets/provador/frames/ca7701-c2.png?v=5",
-        "anchorX": 0.4817,
-        "anchorY": 0.458,
-        "centerDist": 0.4202
+        "image": "/assets/provador/frames/ca7701-c2.png?v=6",
+        "anchorX": 0.5016,
+        "anchorY": 0.5275,
+        "centerDist": 0.4269
       }
     ]
   },
